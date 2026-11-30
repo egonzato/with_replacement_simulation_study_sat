@@ -10,14 +10,57 @@ when few patients are available in the historical control pool some treated part
     - number of controls in cluster should sum to one (`cweight`)
     - number of times a unique control is used should sum to one (`iweight`)
 
+# decisions
+
+- focus on survival only, dgm unchanged from `simulation_study_sat`
+- estimand: marginal risk ratio at 2 years in the treated (ATT), same as the main study
+- point estimator: cox model `trt + calendar` + standardisation over treated (`risk_ratio()`), same as the main study
+    - calendar must stay in the outcome model: treated (onset >= 2021-05-31) and controls (2005-2021) do not overlap in calendar time, so matching cannot balance it
+- variance: infinitesimal jackknife (per-row contributions to the log rr) combined with the Miglioretti & Heagerty decomposition `V1 + V2 - V3` (matched set, patient, row)
+- standard bootstrap is not valid with replacement (Abadie & Imbens 2008), kept at most as a reference
+
+# novelty compared to Austin & Cafri (2020)
+
+- estimand: standardised risk ratio at 2 years instead of the log hazard ratio
+- single-arm trial setting: small treated sample, small control pool, few matched sets (< 50), no calendar overlap
+- direct comparison with matching without replacement (bias due to dropped treated patients)
+- variance: infinitesimal jackknife + two-way clustering for an estimator without closed-form variance
+- matching variants: 1:k, all eligible controls, cap on control re-use, weights
+- time alignment (unanchored case), if included
+
 # to do
 
-- write shuffling function (both for RR and HR)
-- write variance estimator function (Austin et al. adapted from Miglioretti et al.)
-- think about possible solutions
-    - adapt variance estimator to use weights
-    - jacknife weights
-    - make functions use single controls not more than in z% of clusters
-- decide which estimand to go for (main issue arised is variance estimation)
-    - hazard ratio not really meaningful (used in Austin et al.)
-    - risk ratio needs bootstrap (but bootstrap is not valid for this case)
+## 1. reproducibility (also in `simulation_study_sat`)
+- [ ] set the seed per repetition (e.g. `seed + rep`) right before drawing the sample, so with and without replacement use identical samples
+- [ ] alternatively, save sampled ids from the main runs
+
+## 2. bias check (can be done now)
+- [ ] run with vs without replacement on the same samples, point estimates only
+- [ ] compare against the true rr in all treated
+- [ ] report bias, rmse, number of treated retained
+- [ ] reuse point estimates and bootstrap ses of the main study (only if produced with the current code version)
+
+## 3. weights
+- [ ] decide whether the cox model with replacement uses `cweight` (non-iptw branch currently unweighted)
+
+## 4. variance estimator
+- [ ] write infinitesimal jackknife function: perturb each row weight, refit cox, recompute log rr with `risk_ratio()`
+- [ ] check contributions on coefficients against `residuals(model, type = "dfbeta")`
+- [ ] combine `V1 + V2 - V3` with small-sample corrections (K/(K-1))
+- [ ] try on a single simulated dataset
+
+## 5. bridge with the main study
+- [ ] apply the infinitesimal jackknife also without replacement (reduces to V1) and compare with bootstrap
+
+## 6. matching variants
+- [ ] cap on control re-use (max z% of matched sets or m times)
+- [ ] 1:k vs all eligible controls (`ratio = NULL`)
+- [ ] fix control selection in `duration_matching` with replacement (first rows in data order, without replacement it is random)
+
+## 7. simulation and evaluation
+- [ ] performance measures: bias, rmse, se/sd ratio, coverage, type I error, treated retained, proportion of re-used controls
+- [ ] optional comparators: full matching, iptw (ATT)
+
+## 8. paper
+- [ ] framing: sensitivity analysis next to strict matching (the "dialogue" paper)
+- [ ] motivating example: CLN2 (6 of 23 treated unmatched)

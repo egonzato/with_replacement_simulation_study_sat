@@ -49,8 +49,17 @@ when few patients are available in the historical control pool some treated part
 ## 4. variance estimator
 - [ ] write infinitesimal jackknife function: perturb each row weight, refit cox, recompute log rr with `risk_ratio()`
 - [ ] check contributions on coefficients against `residuals(model, type = "dfbeta")`
-- [ ] combine `V1 + V2 - V3` with small-sample corrections (K/(K-1))
+- [ ] use perturbed weights also in the averaging over treated in `risk_ratio()` (weighted mean instead of `mean()`)
+- [ ] combine `V1 + V2 - V3`
 - [ ] try on a single simulated dataset
+
+## 4b. small-sample corrections (motivated by Williamson, Cro & Morris, ISCB 2026)
+each correction is applied to V1, V2 and V3 separately, before combining; each total is compared with the empirical sd
+- [ ] version a: uncorrected (infinitesimal jackknife)
+- [ ] version b: degrees of freedom, Vk * Kk/(Kk-1), Kk = number of clusters at level k
+- [ ] t-distribution vs normal for ci and p-values (df: number of matched sets - p, to be decided)
+- [ ] rule for negative totals (e.g. fall back to V1), report how often it happens
+- [ ] optional, only if a and b clearly fail: version c, delete-one-cluster jackknife at each level (sets, patients, rows), approximates leverage-based corrections
 
 ## 5. bridge with the main study
 - [ ] apply the infinitesimal jackknife also without replacement (reduces to V1) and compare with bootstrap

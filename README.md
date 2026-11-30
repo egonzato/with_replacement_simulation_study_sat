@@ -30,6 +30,9 @@ when few patients are available in the historical control pool some treated part
 
 # to do
 
+## 0. carried over
+- [ ] write shuffling function (both for RR and HR)
+
 ## 1. reproducibility (also in `simulation_study_sat`)
 - [ ] set the seed per repetition (e.g. `seed + rep`) right before drawing the sample, so with and without replacement use identical samples
 - [ ] alternatively, save sampled ids from the main runs

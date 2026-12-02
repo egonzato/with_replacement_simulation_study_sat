@@ -77,8 +77,11 @@ matcheddf=matched$dataset %>%
 Run model
 
 ```{r}
+# tighter tolerance than the default, so that changes of order e are not lost in the convergence error
+# the same control is used in every refit below
+ctl=coxph.control(eps=1e-12,toler.chol=1e-13,iter.max=50)
 model=coxph(Surv(time_trial,event)~trt+calendar,x=T,weights = cweight,
-              data=matcheddf,robust=T,cluster=cluster)
+              data=matcheddf,robust=T,cluster=cluster,control=ctl)
 beta=coefficients(model)["trt"]
 ```
 
@@ -94,47 +97,42 @@ logrr=log(rr[[1]])
 #### single procedure
 
 ```{r}
-# perturbation
+# perturbation, the same for every row
 e=1e-5
-# vector for value
-D=c()
-betas=c(); beta_check=c()
+# dfbeta of the original fit, used as a check on the coefficient for trt
+# the matrix has no column names, so select the column by position
+# weighted=FALSE: change per unit of weight, the same scale as the perturbation
+k=which(names(coefficients(model))=="trt")
+dfb=residuals(model,type="dfbeta",weighted=FALSE)[,k]
+# vectors for the results, one value per row
+n=nrow(matcheddf)
+D=numeric(n); betas=numeric(n)
 # loop
-for (i in seq_len(nrow(matcheddf))){
-  # add weights
-  matcheddf$cweight[i]=matcheddf$cweight[i]+e
-  # re-run model
-  modeli=coxph(Surv(time_trial,event)~trt+calendar,x=T,weights = cweight,
-              data=matcheddf,robust=T,cluster=cluster)
+for (i in seq_len(n)){
+  # copy of the data, so that only row i is perturbed in this iteration
+  # (changing matcheddf itself would keep the perturbations of the previous rows)
+  dfi=matcheddf
+  dfi$w_pert=dfi$cweight
+  dfi$w_pert[i]=dfi$w_pert[i]+e
+  # re-run model with the perturbed weights
+  # no robust/cluster needed here: only the point estimates are used
+  modeli=coxph(Surv(time_trial,event)~trt+calendar,weights=w_pert,
+               data=dfi,control=ctl)
   # betai
   betai=coefficients(modeli)["trt"]
-  # calculate risk ratio
-  rri=risk_ratio(matcheddf,model=modeli,treatment="trt",
-                 estimand="ATT",landmark=730,weight=cweight)
+  # calculate risk ratio, averaging over treated with the perturbed weights
+  rri=risk_ratio(dfi,model=modeli,treatment="trt",
+                 estimand="ATT",landmark=730,weight=w_pert)
   logrri=log(rri[[1]])
-  # define D
-  D=c(D,(logrri-logrr)/e)
-  betas=c(betas,(betai-beta)/e)
-  beta_check=c(beta_check,-residuals(model, type = "dfbeta")[i, "trt"])
+  # influence of row i on log rr and on beta
+  D[i]=(logrri-logrr)/e
+  betas[i]=(betai-beta)/e
 }
 # checks
-betas-beta_check
-```
-
-#### Point estimate
-
-Run model
-
-```{r}
-model=coxph(Surv(time_trial,event)~trt+calendar,x=T,weights = cweighte,
-              data=matcheddf,robust=T,cluster=cluster)
-```
-
-Point estimate
-
-```{r}
-rr=risk_ratio(matcheddf,model=model,treatment="trt",estimand="ATT",landmark=730,weight=cweighte)
-logrre=log(rr[[1]])
+## influence on beta should equal dfbeta (same sign), differences close to zero
+summary(betas-dfb)
+## store the influences next to the ids, needed for V1, V2 and V3
+matcheddf$D=D
 ```
 
 # knitr

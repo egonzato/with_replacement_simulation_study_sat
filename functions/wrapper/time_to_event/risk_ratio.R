@@ -7,9 +7,11 @@ risk_ratio = function(model, data, treatment, estimand="ATT", landmark=730,weigh
   } else if (estimand=="ATC"){
     data[data[[treatment]]==0,,drop=FALSE]
   }
-  # weights
+  # weights for the averaging over the target population
+  # taken from the target rows (not the whole dataset), so they have the same length as the predictions
+  # if no weight is given, every target row counts equally (same as mean())
   weight_quo=enquo(weight)
-  if (rlang::quo_is_null(weight_quo)) weights=1 else weights=data %>% pull(!!weight_quo)
+  if (rlang::quo_is_null(weight_quo)) weights=rep(1,nrow(target)) else weights=target %>% pull(!!weight_quo)
   # assign target to dataset which will be used for predictions
   newdata0=target
   newdata1=target

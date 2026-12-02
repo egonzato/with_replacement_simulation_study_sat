@@ -84,7 +84,7 @@ model=coxph(Surv(time_trial,event)~trt+calendar,x=T,weights = cweight,
 Point estimate
 
 ```{r}
-rr=risk_ratio(matcheddf,model=model,treatment="trt",estimand="ATT",landmark=730)
+rr=risk_ratio(matcheddf,model=model,treatment="trt",estimand="ATT",landmark=730,weight=cweight)
 logrr=log(rr[[1]])
 ```
 
@@ -112,7 +112,7 @@ model=coxph(Surv(time_trial,event)~trt+calendar,x=T,weights = cweighte,
 Point estimate
 
 ```{r}
-rr=risk_ratio(matcheddf,model=model,treatment="trt",estimand="ATT",landmark=730)
+rr=risk_ratio(matcheddf,model=model,treatment="trt",estimand="ATT",landmark=730,weight=cweighte)
 logrre=log(rr[[1]])
 ```
 

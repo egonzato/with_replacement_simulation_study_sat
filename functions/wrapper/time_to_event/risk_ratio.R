@@ -1,4 +1,4 @@
-risk_ratio = function(model, data, treatment, estimand="ATT", landmark=730){
+risk_ratio = function(model, data, treatment, estimand="ATT", landmark=730,weight=NULL){
   # define target population
   target=if (estimand == "ATE") {
     data
@@ -7,6 +7,9 @@ risk_ratio = function(model, data, treatment, estimand="ATT", landmark=730){
   } else if (estimand=="ATC"){
     data[data[[treatment]]==0,,drop=FALSE]
   }
+  # weights
+  weight_quo=enquo(weight)
+  if (rlang::quo_is_null(weight_quo)) weights=1 else weights=data %>% pull(!!weight_quo)
   # assign target to dataset which will be used for predictions
   newdata0=target
   newdata1=target
@@ -39,8 +42,8 @@ risk_ratio = function(model, data, treatment, estimand="ATT", landmark=730){
   lp0=predict(model, newdata=newdata0, type="lp")
   lp1=predict(model, newdata=newdata1, type="lp")
   # calcualte both risks
-  risk0=1-mean(S0^exp(lp0))
-  risk1=1-mean(S0^exp(lp1))
+  risk0=1-weighted.mean(S0^exp(lp0),weights)
+  risk1=1-weighted.mean(S0^exp(lp1),weights)
   # calculate risk ratio
   rr=risk1 / risk0
   # return risk ratio

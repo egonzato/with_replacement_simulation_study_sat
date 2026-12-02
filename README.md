@@ -59,7 +59,11 @@ each correction is applied to V1, V2 and V3 separately, before combining; each t
 - [ ] version b: degrees of freedom, Vk * Kk/(Kk-1), Kk = number of clusters at level k
 - [ ] t-distribution vs normal for ci and p-values (df: number of matched sets - p, to be decided)
 - [ ] rule for negative totals (e.g. fall back to V1), report how often it happens
-- [ ] optional, only if a and b clearly fail: version c, delete-one-cluster jackknife at each level (sets, patients, rows), approximates leverage-based corrections
+- [ ] version c: delete-one-cluster jackknife at each level, approximates the leverage-based corrections (1/(1-h_i)) of Williamson et al.
+    - V1: delete one matched set at a time, V2: one patient (all rows) at a time, V3: one row at a time; refit cox and recompute log rr each time
+    - Vk = (Kk-1)/Kk * sum (theta_(-j) - mean theta_(-j))^2 over the Kk deletions at level k
+    - note: deleting a matched set leaves its re-used controls in other sets (crossed structure, Miglioretti & Heagerty)
+- note: version b (K/(K-1)) is a degrees-of-freedom correction, one factor for all clusters; version c targets the leverage family, unit-specific
 
 ## 5. bridge with the main study
 - [ ] apply the infinitesimal jackknife also without replacement (reduces to V1) and compare with bootstrap

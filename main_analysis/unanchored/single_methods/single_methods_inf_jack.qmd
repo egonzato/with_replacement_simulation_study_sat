@@ -79,6 +79,7 @@ Run model
 ```{r}
 model=coxph(Surv(time_trial,event)~trt+calendar,x=T,weights = cweight,
               data=matcheddf,robust=T,cluster=cluster)
+beta=coefficients(model)["trt"]
 ```
 
 Point estimate
@@ -94,10 +95,30 @@ logrr=log(rr[[1]])
 
 ```{r}
 # perturbation
-e=rnorm(nrow(matcheddf),1e-5,1e-8)
-# add to weights
-matcheddf=matcheddf %>% 
-  mutate(cweighte=cweight+e)
+e=1e-5
+# vector for value
+D=c()
+betas=c(); beta_check=c()
+# loop
+for (i in seq_len(nrow(matcheddf))){
+  # add weights
+  matcheddf$cweight[i]=matcheddf$cweight[i]+e
+  # re-run model
+  modeli=coxph(Surv(time_trial,event)~trt+calendar,x=T,weights = cweight,
+              data=matcheddf,robust=T,cluster=cluster)
+  # betai
+  betai=coefficients(modeli)["trt"]
+  # calculate risk ratio
+  rri=risk_ratio(matcheddf,model=modeli,treatment="trt",
+                 estimand="ATT",landmark=730,weight=cweight)
+  logrri=log(rri[[1]])
+  # define D
+  D=c(D,(logrri-logrr)/e)
+  betas=c(betas,(betai-beta)/e)
+  beta_check=c(beta_check,-residuals(model, type = "dfbeta")[i, "trt"])
+}
+# checks
+betas-beta_check
 ```
 
 #### Point estimate

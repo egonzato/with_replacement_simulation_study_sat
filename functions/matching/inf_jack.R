@@ -1,4 +1,4 @@
-inf_jack=function(data=NULL,formula=NULL,treatment="trt",
+inf_jack=function(data=NULL,formula=NULL,treatment=trt,
                   weights=NULL,patientid=NULL,clusterid=NULL,
                   landmark=730,e=1e-5){
   # tighter tolerance than the default, so that changes of order e are not lost in the convergence error
@@ -9,8 +9,13 @@ inf_jack=function(data=NULL,formula=NULL,treatment="trt",
   environment(formula)=environment()
   # weights used in the analysis, all equal to one if not given
   # [[ ]] returns a vector also when data is a tibble ([, ] would return a one-column tibble)
+  # capture the column names given as symbols
+  treatment=as_name(enquo(treatment))       # coefficient names and risk_ratio() need a string
+  weights_quo=enquo(weights)
+  patient=data %>% pull(!!enquo(patientid))
+  cluster=data %>% pull(!!enquo(clusterid))
   n=nrow(data)
-  data$w_orig=if (is.null(weights)) rep(1,n) else data[[weights]]
+  data$w_orig=if (quo_is_null(weights_quo)) rep(1,n) else data %>% pull(!!weights_quo)
   # original fit and point estimate, computed here so that they use the same control as the refits
   model=coxph(formula,weights=w_orig,data=data,control=ctl)
   k=which(names(coefficients(model))==treatment)
@@ -39,12 +44,12 @@ inf_jack=function(data=NULL,formula=NULL,treatment="trt",
   # store the influences next to the ids
   data$D=D
   # components: V1 by matched set, V2 by patient, V3 by row
-  V1=sum(tapply(D,data[[clusterid]],sum)^2)
-  V2=sum(tapply(D,data[[patientid]],sum)^2)
+  V1=sum(tapply(D,cluster,sum)^2)
+  V2=sum(tapply(D,patient,sum)^2)
   V3=sum(D^2)
   # number of clusters at each level
-  K1=length(unique(data[[clusterid]]))
-  K2=length(unique(data[[patientid]]))
+  K1=length(unique(cluster))
+  K2=length(unique(patient))
   K3=n
   # variance, version a (uncorrected) and version b (K/(K-1))
   var_a=V1+V2-V3

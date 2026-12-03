@@ -38,7 +38,9 @@ inf_jack=function(data=NULL,formula=NULL,treatment=trt,
     logrri=log(risk_ratio(dfi,model=modeli,treatment=treatment,
                           estimand="ATT",landmark=landmark,weight=w_pert)[[1]])
     # influence of row i on log rr and on beta
-    D[i]=(logrri-logrr)/e
+    # the derivative is multiplied by the row's weight: removing or adding the row changes its weight by w_i, not by 1
+    # (this is also what coxph does for its robust variance, which uses the weighted dfbeta)
+    D[i]=dfi$w_orig[i]*(logrri-logrr)/e
     betas[i]=(coefficients(modeli)[k]-beta)/e
   }
   # store the influences next to the ids

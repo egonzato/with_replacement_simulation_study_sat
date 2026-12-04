@@ -1,4 +1,4 @@
-run_all_matching=function(data,ratio,methods,landmark){
+run_all_matching=function(data,ratio,methods,landmark,replacement=FALSE,weighted=TRUE){
   out=bind_rows(
     lapply(
       seq_len(length(methods)),
@@ -7,7 +7,9 @@ run_all_matching=function(data,ratio,methods,landmark){
           data=data,
           methods=methods[i],
           ratio=ratio,
-          landmark=landmark
+          landmark=landmark,
+          replacement=replacement,
+          weighted=weighted
         )
       }
     )

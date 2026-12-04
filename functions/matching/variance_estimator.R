@@ -21,7 +21,8 @@ variance_estimator=function(data=NULL,formula=NULL,treatment=trt,patientid=NULL,
                      V3=c(res$V3,res$K3/(res$K3-1)*res$V3,V3c),
                      K1=res$K1,K2=res$K2,K3=res$K3,
                      failed=c(0,0,th1$failed+th2$failed+th3$failed),
-                     check_dfbeta=res$check_dfbeta)
+                     check_dfbeta=res$check_dfbeta,
+                     ridge=res$ridge)
   # negative variances: flagged, se and ci set to NA
   z=qnorm(1-(1-level)/2)
   results$negative=results$var<=0

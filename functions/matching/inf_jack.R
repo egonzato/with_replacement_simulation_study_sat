@@ -18,11 +18,14 @@ inf_jack=function(data=NULL,formula=NULL,treatment=trt,
   data$w_orig=if (quo_is_null(weights_quo)) rep(1,n) else data %>% pull(!!weights_quo)
   # original fit and point estimate, computed here so that they use the same control as the refits
   model=coxph(formula,weights=w_orig,data=data,control=ctl)
-  k=which(names(coefficients(model))==treatment)
+  # position of the treatment coefficient (named "ridge(trt)" when the ridge fallback is used)
+  k=which(names(coefficients(model)) %in% c(treatment,paste0("ridge(",treatment,")")))
   beta=coefficients(model)[k]
   logrr=log(risk_ratio(data,model=model,treatment=treatment,
                        estimand="ATT",landmark=landmark,weight=w_orig)[[1]])
   # check: influence on beta should equal dfbeta of the original fit
+  # (not applicable to a penalised (ridge) fit, where dfbeta does not include the penalty)
+  ridge_fit=inherits(model,"coxph.penal")
   dfb=residuals(model,type="dfbeta",weighted=FALSE)[,k]
   # vectors for the results, one value per row
   D=numeric(n); betas=numeric(n)
@@ -61,6 +64,7 @@ inf_jack=function(data=NULL,formula=NULL,treatment=trt,
               var_a=var_a,se_a=sqrt(var_a),
               var_b=var_b,se_b=sqrt(var_b),
               V1=V1,V2=V2,V3=V3,K1=K1,K2=K2,K3=K3,
-              check_dfbeta=max(abs(betas-dfb)),
+              check_dfbeta=if (ridge_fit) NA_real_ else max(abs(betas-dfb)),
+              ridge=ridge_fit,
               dataset=data))
 }

@@ -1,0 +1,137 @@
+---
+title: "analysis with replacement"
+format: html
+editor: visual
+---
+
+Matching with replacement: point estimate and variance versions a, b, c for every method (no bootstrap).
+Same grid, sampler and seed as the main study (`analysis_rr_0.5.qmd`).
+
+# Libraries
+
+```{r}
+pacman::p_load(dplyr,tidyverse,rlang,smd,randomForest,survival,
+               foreach,doParallel,doRNG,future,progressr,doFuture)
+```
+
+# Load dataset
+
+```{r}
+pop=readRDS("C:\\Users\\P095206\\OneDrive - Amsterdam UMC\\Shared material with Elia\\PhD\\Project 5 - Simulation study in SATs\\Data\\paper\\main_analysis\\with duration\\time_to_event\\population_rr_0.5.rds")
+```
+
+# Source function
+
+```{r}
+function_dirs=c("C:\\Users\\P095206\\OneDrive - Amsterdam UMC\\Shared material with Elia\\PhD\\Project 7 - Matching with replacement\\Code\\paper\\functions\\wrapper\\time_to_event",
+                "C:\\Users\\P095206\\OneDrive - Amsterdam UMC\\Shared material with Elia\\PhD\\Project 7 - Matching with replacement\\Code\\paper\\functions\\matching")
+for (i in 1:length(function_dirs)){
+  files=list.files(function_dirs[i], pattern = "\\.R$", full.names = TRUE)
+sapply(files, source)
+}
+```
+
+# Loop
+
+## Parallelising
+
+### Grid for factorial design
+
+Divide into treated and untreated
+
+```{r}
+trt_slim=pop %>% 
+  filter(trt==1) %>% 
+  select(id, ageonset, sex, calendar,event,duration,time, trt)
+untrt_slim = pop %>% 
+  filter(trt==0)%>% 
+  select(id, ageonset, sex, calendar,event,duration,time, trt)
+```
+
+```{r,warning=F}
+# grid of combinations, the same as in the main study
+grid=expand.grid(ntrt=c(20,30,40),nctrl=c(50,100,150))
+ratio=c(1,2,3)
+# greedy methods only: optimal matching is not defined with replacement
+matching_methods=c("duration_matching",
+                   "exact_greedy",
+                   "psm_p_greedy_noc","psm_p_greedy_caliper_01",
+                   "psm_p_greedy_caliper_005",
+                   "psm_m_greedy_noc","psm_m_greedy_caliper_01",
+                   "psm_m_greedy_caliper_005")
+# weights in the cox model and in the averaging over treated (cweight), decision still open
+weighted=TRUE
+# number of repetitions
+# keep n_reps and the grid equal to the main study: with doRNG, task t gets the same random stream,
+# so the same samples are drawn only if the task numbering is the same
+n_reps=2000
+tasks=grid[rep(1:nrow(grid),each=n_reps),]
+tasks$rep=rep(1:n_reps,times=nrow(grid))
+total_steps=nrow(tasks)
+# register components to run in parallel
+options(future.globals.maxSize = 2 * 1024^3)
+registerDoFuture()
+plan(multisession, workers = parallel::detectCores()-1)
+handlers("progress")
+registerDoRNG(181299)
+# time 
+start.time=proc.time()
+# run loop
+with_progress({
+  # define number of steps
+  p=progressor(steps = total_steps)
+  # define results object
+  results=foreach(t=1:nrow(tasks), .combine = rbind,
+                     .packages = c("survival","dplyr","rlang","smd","randomForest"),
+                     .export = c("trt_slim","untrt_slim","weighted",
+                                 "matching","psm_matching","duration_matching","risk_ratio",
+                                 "trial_sampler",
+                                 "analyse_call","analyse_call_replacement",
+                                 "variance_estimator","inf_jack","theta_minus",
+                                 "matching_call",
+                                 "run_matching_methods","run_all_matching")) %dopar% {
+      # define number of treated, untreated and ratio
+      ntrti=tasks$ntrt[t]
+      nctrli=tasks$nctrl[t]
+      # print to see where we are
+      p(sprintf("ntrt=%d, nctrl=%d, i=%d",ntrti,nctrli,tasks$rep[t]))
+      # sample (first use of the random stream of task t, as in the main study)
+      dftrial=trial_sampler(trtsubpop=trt_slim,
+                            ctrlsubpop=untrt_slim,
+                            ntrt=ntrti,
+                            nctrl=nctrli)
+      # smd before
+      smdageb=smd(dftrial$ageonset,dftrial$trt)$estimate
+      smdsexb=smd(dftrial$sex,dftrial$trt)$estimate
+      # available ratios, as in the main study
+      available=ratio[ntrti*ratio<=nctrli]
+      # matching with replacement: point estimate and variances
+      bind_rows(
+        lapply(available,function(ratioi){
+          run_all_matching(data=dftrial,
+                  ratio=ratioi,
+                  methods=matching_methods,
+                  landmark=730,
+                  replacement=TRUE,
+                  weighted=weighted)
+        })
+      ) %>%
+        mutate(sim=t,
+               rep=tasks$rep[t],
+               ntrt=ntrti,
+               nctrl=nctrli,
+               event_before=table(dftrial$event)[2],
+               smdageb=smdageb,
+               smdsexb=smdsexb)
+        }
+})
+# time
+elapsed=proc.time()-start.time
+elapsed; elapsed["elapsed"]
+```
+
+# Save data
+
+```{r}
+saveRDS(results,"C:\\Users\\P095206\\OneDrive - Amsterdam UMC\\Shared material with Elia\\PhD\\Project 7 - Matching with replacement\\Data\\results_replacement_rr_0.5.rds")
+```

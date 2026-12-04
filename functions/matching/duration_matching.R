@@ -73,7 +73,9 @@ duration_matching=function(data=NULL,treatment=NULL,duration,time=NULL,ratio=NUL
       if(nrow(filtered)==0){next}
       # if ratio == NULL, then keep all controls, otherwise pick just the number specified in the function
       n_controls=ifelse(is.null(ratio),nrow(filtered),min(ratio.rep,nrow(filtered)))
-      controls=filtered[1:n_controls,]
+      # controls drawn at random among the eligible ones, as in matching without replacement
+      # (the first rows in data order would always pick the same controls)
+      controls=filtered[sample.int(nrow(filtered),n_controls),]
       # create cluster variable, which in this case is the id value of the treated participant
       controls$cluster=treated$id[i]; treatedp=treated[i,]; treatedp$cluster=treated$id[i]
       # create disease duration for both controls and treated

@@ -111,8 +111,10 @@ with_progress({
         lapply(available,function(ratioi){
           # 1 to all available controls: only the methods that actually match on covariates with a caliper
           # (without a caliper all controls with a longer duration are eligible; duration matching is only
-          # the reference for confounding bias, and with all controls it would also be too slow)
-          methodsi=if (is.infinite(ratioi)) matching_methods[!grepl("_noc|duration_matching",matching_methods)] else matching_methods
+          # the reference for confounding bias, and with all controls it would also be too slow).
+          # psm_m is dropped too: its caliper is on the logit ps as in psm_p, and when all controls within the
+          # caliper are kept the distance only sets the order, so psm_m and psm_p give the same matched data
+          methodsi=if (is.infinite(ratioi)) matching_methods[!grepl("_noc|duration_matching|psm_m",matching_methods)] else matching_methods
           run_all_matching(data=dftrial,
                   ratio=ratioi,
                   methods=methodsi,

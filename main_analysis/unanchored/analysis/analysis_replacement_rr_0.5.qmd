@@ -104,14 +104,16 @@ with_progress({
       # smd before
       smdageb=smd(dftrial$ageonset,dftrial$trt)$estimate
       smdsexb=smd(dftrial$sex,dftrial$trt)$estimate
-      # available ratios, as in the main study
-      available=ratio[ntrti*ratio<=nctrli]
+      # available ratios, as in the main study, plus Inf (1 to all available controls)
+      available=c(ratio[ntrti*ratio<=nctrli],Inf)
       # matching with replacement: point estimate and variances
       bind_rows(
         lapply(available,function(ratioi){
+          # with all available controls a caliper is needed (without it, all controls with a longer duration are eligible)
+          methodsi=if (is.infinite(ratioi)) matching_methods[!grepl("_noc",matching_methods)] else matching_methods
           run_all_matching(data=dftrial,
                   ratio=ratioi,
-                  methods=matching_methods,
+                  methods=methodsi,
                   landmark=730,
                   replacement=TRUE,
                   weighted=weighted)

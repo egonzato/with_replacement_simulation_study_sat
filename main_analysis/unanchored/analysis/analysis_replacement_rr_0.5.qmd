@@ -59,8 +59,9 @@ matching_methods=c("duration_matching",
                    "psm_p_greedy_caliper_005",
                    "psm_m_greedy_noc","psm_m_greedy_caliper_01",
                    "psm_m_greedy_caliper_005")
-# weights in the cox model and in the averaging over treated (cweight), decision still open
-weighted=TRUE
+# cox model with and without cweight: each matched dataset is analysed once per value,
+# so both versions use the same matched sets (duration matching draws controls at random)
+weighted=c(TRUE,FALSE)
 # number of repetitions
 # keep n_reps and the grid equal to the main study: with doRNG, task t gets the same random stream,
 # so the same samples are drawn only if the task numbering is the same

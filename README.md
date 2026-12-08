@@ -28,55 +28,90 @@ when few patients are available in the historical control pool some treated part
 - matching variants: 1:k, all eligible controls, cap on control re-use, weights
 - time alignment (unanchored case), if included
 
+# methods at a glance
+
+| component | status |
+|---|---|
+| matching without replacement, ratio 1-3 (all methods) | done (main study code) |
+| matching with replacement, ratio 1-3 (greedy methods) | done |
+| matching with replacement, 1 to all available (`ratio = Inf`, caliper methods: exact, psm_p 0.1 / 0.05) | done |
+| cap on control re-use (`max_reuse`) | in progress (Elia) |
+| cox model with and without `cweight` (same matched data) | done |
+| ridge cox fallback (decided once on full data, used in all refits) | done |
+| variance a: infinitesimal jackknife, `V1 + V2 - V3` | done |
+| variance b: degrees-of-freedom correction `K/(K-1)` | done |
+| variance c: delete-one-group jackknife | done |
+| analysis script `analysis_replacement_rr_0.5.qmd` | done, tested on synthetic data |
+| t-distribution for ci | to decide |
+| comparators: V1 only, naive model-based, bootstrap without replacement | to do |
+| full run | not started |
+
 # to do
 
 ## 0. carried over
 - [ ] write shuffling function (both for RR and HR)
 
 ## 1. reproducibility (also in `simulation_study_sat`)
-- [ ] set the seed per repetition (e.g. `seed + rep`) right before drawing the sample, so with and without replacement use identical samples
+- [x] same samples as the main study: same grid, `n_reps`, task order and `registerDoRNG(181299)`, `trial_sampler` first draw in each task
+- [ ] check on a few tasks that sampled ids match the main study
 - [ ] alternatively, save sampled ids from the main runs
 
-## 2. bias check (can be done now)
-- [ ] run with vs without replacement on the same samples, point estimates only
+## 2. bias check
+- [ ] run with vs without replacement on the same samples
 - [ ] compare against the true rr in all treated
 - [ ] report bias, rmse, number of treated retained
 - [ ] reuse point estimates and bootstrap ses of the main study (only if produced with the current code version)
+- [ ] sync matching functions with the latest main study version first (this repo has an older copy; `psm` optimal is broken here)
 
 ## 3. weights
-- [ ] decide whether the cox model with replacement uses `cweight` (non-iptw branch currently unweighted)
+- [x] run the cox model both with and without `cweight` on the same matched data (`weighted = c(TRUE, FALSE)`), decide from results
+- note: the two coincide when all `cweight` are 1 (ratio 1, complete sets); they differ most with `ratio = Inf`
 
 ## 4. variance estimator
-- [ ] write infinitesimal jackknife function: perturb each row weight, refit cox, recompute log rr with `risk_ratio()`
-- [ ] check contributions on coefficients against `residuals(model, type = "dfbeta")`
-- [ ] use perturbed weights also in the averaging over treated in `risk_ratio()` (weighted mean instead of `mean()`)
-- [ ] combine `V1 + V2 - V3`
-- [ ] try on a single simulated dataset
+- [x] infinitesimal jackknife function (`inf_jack`): perturb each row weight, refit cox, recompute log rr with `risk_ratio()`
+- [x] check contributions on coefficients against weighted dfbeta (= coxph robust variance)
+- [x] perturbed weights also in the averaging over treated in `risk_ratio()`
+- [x] combine `V1 + V2 - V3`
+- [x] try on a single real dataset (rr 0.36, se a/b/c 0.41/0.42/0.45)
+- [x] ridge fallback (`analyse_call_replacement`)
 
 ## 4b. small-sample corrections (motivated by Williamson, Cro & Morris, ISCB 2026)
 each correction is applied to V1, V2 and V3 separately, before combining; each total is compared with the empirical sd
-- [ ] version a: uncorrected (infinitesimal jackknife)
-- [ ] version b: degrees of freedom, Vk * Kk/(Kk-1), Kk = number of clusters at level k
-- [ ] t-distribution vs normal for ci and p-values (df: number of matched sets - p, to be decided)
-- [ ] rule for negative totals (e.g. fall back to V1), report how often it happens
-- [ ] version c: delete-one-cluster jackknife at each level, approximates the leverage-based corrections (1/(1-h_i)) of Williamson et al.
-    - V1: delete one matched set at a time, V2: one patient (all rows) at a time, V3: one row at a time; refit cox and recompute log rr each time
-    - Vk = (Kk-1)/Kk * sum (theta_(-j) - mean theta_(-j))^2 over the Kk deletions at level k
-    - note: deleting a matched set leaves its re-used controls in other sets (crossed structure, Miglioretti & Heagerty)
-- note: version b (K/(K-1)) is a degrees-of-freedom correction, one factor for all clusters; version c targets the leverage family, unit-specific
+- [x] version a: uncorrected (infinitesimal jackknife)
+- [x] version b: degrees of freedom, Vk * Kk/(Kk-1), Kk = number of clusters at level k
+- [x] version c: delete-one-cluster jackknife at each level (`theta_minus`), approximates the leverage-based corrections (1/(1-h_i)) of Williamson et al.
+- [x] negative totals: flagged (`negative_*`), se set to NA
+- [ ] decide fallback for negative totals (e.g. V1), report how often it happens
+- [ ] t-distribution vs normal for ci and p-values (df: number of matched sets - 1?, to be decided)
 
 ## 5. bridge with the main study
 - [ ] apply the infinitesimal jackknife also without replacement (reduces to V1) and compare with bootstrap
+- [ ] extra comparators with replacement: V1 only, naive model-based variance
 
 ## 6. matching variants
-- [ ] cap on control re-use (max z% of matched sets or m times)
-- [ ] 1:k vs all eligible controls (`ratio = NULL`)
-- [ ] fix control selection in `duration_matching` with replacement (first rows in data order, without replacement it is random)
+- [x] 1 to all available controls (`ratio = Inf`): caliper methods only
+    - no-caliper psm: all controls with longer duration are eligible (same as duration matching)
+    - duration matching: reference for confounding bias only, and too slow (refits grow with the square of the rows)
+    - psm_m: same matched data as psm_p (caliper on logit ps, distance only sets the order)
+- [x] fix control selection in `duration_matching` with replacement (random draw)
+- [ ] cap on control re-use (`max_reuse`), see below
+
+### 6b. cap on control re-use (next)
+- [ ] use counter per control (by `idx`) in the with-replacement branch of `matching()`, `psm_matching()`, `duration_matching()`
+- [ ] drop controls that reached the cap before picking, add one after each pick
+- [ ] keep the same ordering of treated as the main study (order matters again with a cap)
+- [ ] pass `max_reuse` through `matching_call`, `run_matching_methods`, `run_all_matching`, add a results column
+- [ ] checks: `max_reuse = Inf` reproduces current with-replacement results; `max_reuse = 1` close to without replacement
+- [ ] add the cap values to the analysis script
 
 ## 7. simulation and evaluation
-- [ ] performance measures: bias, rmse, se/sd ratio, coverage, type I error, treated retained, proportion of re-used controls
+- [ ] pilot run on a subset of the grid, check timing on the real population (~30 s per task on one core in the container)
+- [ ] full run
+- [ ] performance measures: bias, rmse, se/sd ratio, coverage, type I error, treated retained, proportion of re-used controls, controls gained (`nctrl_post`, `nctrl_unique_post`)
 - [ ] optional comparators: full matching, iptw (ATT)
 
 ## 8. paper
 - [ ] framing: sensitivity analysis next to strict matching (the "dialogue" paper)
 - [ ] motivating example: CLN2 (6 of 23 treated unmatched)
+- [ ] literature: Li, Schaubel & He (2014), Wang et al. (2024), Bodory et al. (2020), Austin & Cafri (2020)
+- [ ] methods note: with `ratio = Inf` the methods differ only in how eligibility is defined

@@ -109,8 +109,10 @@ with_progress({
       # matching with replacement: point estimate and variances
       bind_rows(
         lapply(available,function(ratioi){
-          # with all available controls a caliper is needed (without it, all controls with a longer duration are eligible)
-          methodsi=if (is.infinite(ratioi)) matching_methods[!grepl("_noc",matching_methods)] else matching_methods
+          # 1 to all available controls: only the methods that actually match on covariates with a caliper
+          # (without a caliper all controls with a longer duration are eligible; duration matching is only
+          # the reference for confounding bias, and with all controls it would also be too slow)
+          methodsi=if (is.infinite(ratioi)) matching_methods[!grepl("_noc|duration_matching",matching_methods)] else matching_methods
           run_all_matching(data=dftrial,
                   ratio=ratioi,
                   methods=methodsi,

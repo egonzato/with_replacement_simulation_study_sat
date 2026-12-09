@@ -1,5 +1,5 @@
 # matching function
-psm_matching=function(data=NULL,formula=NULL,duration=NULL,time=NULL,distance='glm',method='greedy',tune=FALSE,caliper=NULL,ratio=1,replacement=FALSE,seed=181299,warning=FALSE,history=FALSE){
+psm_matching=function(data=NULL,formula=NULL,duration=NULL,time=NULL,distance='glm',method='greedy',tune=FALSE,caliper=NULL,ratio=1,replacement=FALSE,maxuse=0.5,seed=181299,warning=FALSE,history=FALSE){
   #  warnings to avoid wrong input
   if(!(replacement %in% c(TRUE,FALSE))){stop("Error: replacement must be either TRUE or FALSE")}
   if(replacement==FALSE & is.null(ratio)){stop("Please specify ratio when replacement = FALSE")}
@@ -50,6 +50,8 @@ psm_matching=function(data=NULL,formula=NULL,duration=NULL,time=NULL,distance='g
   }
   # initialize matrix for the matched dataset and vector for unmatched
   matched=data.frame(); unmatched=c()
+  # initialize usage column
+  data$usage=0
   # get treatment out of the formula 
   # divide into treated and untreated
   # greedy matching goes from the trial participants hardest to match (highest propensity score) to the easiest,
@@ -159,6 +161,7 @@ psm_matching=function(data=NULL,formula=NULL,duration=NULL,time=NULL,distance='g
         # filter for the matching criteria
         filtered = untreated %>%
           filter(!!filter_expr) %>%
+          #filter(usage<=maxuse) %>% 
           { if(distance != 'mahalanobis')
             mutate(., diff = abs(distance - current_distance))
             else {
@@ -191,6 +194,27 @@ psm_matching=function(data=NULL,formula=NULL,duration=NULL,time=NULL,distance='g
         if(!is.null(enexpr(duration))){controls$enter=current_duration; treatedp$enter=current_duration}
         # bind together, both treated and controls if this is the first iteration, otherwise only the controls
         matched=rbind(matched,treatedp,controls)
+        # table usage
+        usagedf=matched %>% 
+          group_by(id) %>% 
+          summarise(usage=n()/max(matched$cluster)) %>% 
+          ungroup()
+        # delete usage to merge again
+        untreated=untreated %>% select(-usage)
+        # merge to matched
+        untreated=left_join(untreated,usagedf,by="id")
+        # add if last lap around
+        if (i==nrow(treated)){
+          # delete earlier usage
+          matched=matched %>% select(-usage)
+          # add usage with merge
+          usage=matched %>% 
+            group_by(id) %>% 
+            summarise(usage=n()/max(matched$cluster)) %>% 
+            ungroup()
+          # merge to matcheddf
+          matched=merge(matched,usage,by="id") 
+        }
       }
     }
   } 

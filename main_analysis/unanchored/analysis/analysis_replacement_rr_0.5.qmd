@@ -85,7 +85,7 @@ with_progress({
   results=foreach(t=1:nrow(tasks), .combine = rbind,
                      .packages = c("survival","dplyr","rlang","smd","randomForest"),
                      .export = c("trt_slim","untrt_slim","weighted",
-                                 "matching","psm_matching","duration_matching","risk_ratio",
+                                 "matching","psm_matching","duration_matching","base_filter","risk_ratio",
                                  "trial_sampler",
                                  "analyse_call","analyse_call_replacement",
                                  "variance_estimator","inf_jack","theta_minus",

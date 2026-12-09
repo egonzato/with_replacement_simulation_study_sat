@@ -51,13 +51,16 @@ psm_matching=function(data=NULL,formula=NULL,duration=NULL,time=NULL,distance='g
   # initialize matrix for the matched dataset and vector for unmatched
   matched=data.frame(); unmatched=c()
   # initialize usage column
-  data$usage=0
+  data$uses=0
   # get treatment out of the formula 
   # divide into treated and untreated
   # greedy matching goes from the trial participants hardest to match (highest propensity score) to the easiest,
   # as MatchIt does by default (m.order='largest'); idx keeps the original position, used for the covariate matrix
   treated=data %>% filter(!!treatment_quo==1) %>% mutate(idx=row_number()) %>% arrange(desc(ps))
   untreated=data %>% filter(!!treatment_quo==0) %>% mutate(idx=row_number())
+  # turn max use into whole number
+  maxuses=if (is.infinite(maxuse)) Inf else floor(maxuse*nrow(treated)+1e-8)
+  if (maxuses<1){stop("maxuse too small: no control could be used even once")}
   # pull duration and distance before entering
   if(!is.null(enexpr(duration))){treated_duration=treated %>% pull(!!duration_quo)}
   if(!is.null(enexpr(duration))){untreated_duration=untreated %>% pull(!!duration_quo)}
@@ -161,7 +164,7 @@ psm_matching=function(data=NULL,formula=NULL,duration=NULL,time=NULL,distance='g
         # filter for the matching criteria
         filtered = untreated %>%
           filter(!!filter_expr) %>%
-          filter(usage<maxuse) %>% 
+          filter(uses<maxuses) %>% 
           { if(distance != 'mahalanobis')
             mutate(., diff = abs(distance - current_distance))
             else {
@@ -195,15 +198,8 @@ psm_matching=function(data=NULL,formula=NULL,duration=NULL,time=NULL,distance='g
         # bind together, both treated and controls if this is the first iteration, otherwise only the controls
         matched=rbind(matched,treatedp,controls)
         # table usage
-        usagedf=matched %>% 
-          group_by(id) %>% 
-          summarise(usage=n()/nrow(treated)) %>% 
-          ungroup()
-        # delete usage to merge again
-        untreated=untreated %>% select(-usage)
-        # merge to matched
-        untreated=left_join(untreated,usagedf,by="id") %>% 
-          mutate(usage=ifelse(is.na(usage),0,usage))
+        picked=untreated$idx %in% controls$idx
+        untreated$uses[picked]=untreated$uses[picked]+1
       }
     }
   } 
@@ -330,7 +326,8 @@ psm_matching=function(data=NULL,formula=NULL,duration=NULL,time=NULL,distance='g
            iweight=1/max(row_number())) %>% 
     ungroup() %>%
     mutate(usage=(1/iweight)/nrow(matched[(!!treatment_quo)==1,])) %>% 
-    arrange(cluster,desc((!!treatment_quo)))
+    arrange(cluster,desc((!!treatment_quo))) %>% 
+    select(-uses)
   # delete weights if replacement == FALSE
   if(replacement==FALSE){dftrial=dftrial %>% select(-cweight,-iweight)}
   # keep unique values of unmatched patients

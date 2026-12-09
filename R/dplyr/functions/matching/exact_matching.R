@@ -1,4 +1,4 @@
-matching=function(data=NULL,treatment=NULL,ageofonset=NULL,duration=NULL,sex=NULL,time=NULL,method='greedy',caliper=0.5,maxcaliper=1,step=0.25,ratio=NULL,replacement=FALSE,warning=TRUE,history=FALSE){
+matching=function(data=NULL,treatment=NULL,ageofonset=NULL,duration=NULL,sex=NULL,time=NULL,method='greedy',caliper=0.5,maxcaliper=1,step=0.25,ratio=NULL,replacement=FALSE,maxuse=Inf,warning=TRUE,history=FALSE){
   #  warnings to avoid wrong input
   if(!(replacement %in% c(TRUE,FALSE))){stop("Error: replacement must be either TRUE or FALSE")}
   if(replacement==FALSE & is.null(ratio)){stop("Please specify ratio when replacement = FALSE")}
@@ -14,9 +14,14 @@ matching=function(data=NULL,treatment=NULL,ageofonset=NULL,duration=NULL,sex=NUL
   treatment_quo=enquo(treatment); time_quo=enquo(time)
   # initialize matrix for the matched dataset and vector for unmatched
   matched=data.frame(); unmatched=c()
+  # initialize usage column
+  data$uses=0
   # divide into treated and untreated
   treated=data %>% filter(!!treatment_quo==1) %>% mutate(idx=row_number())
   untreated=data %>% filter(!!treatment_quo==0) %>% mutate(idx=row_number())
+  # turn max use into whole number
+  maxuses=if (is.infinite(maxuse)) Inf else floor(maxuse*nrow(treated)+1e-8)
+  if (maxuses<1){stop("maxuse too small: no control could be used even once")}
   # pull before entering the loop to avoid inefficiency
   treated_ageofonset=treated %>% pull(!!ageofonset_quo)
   #treated_duration=treated %>% pull(!!duration_quo)
@@ -99,6 +104,7 @@ matching=function(data=NULL,treatment=NULL,ageofonset=NULL,duration=NULL,sex=NUL
           # closest age of onset first, so that the nearest eligible controls are picked
           filtered=untreated %>% 
             filter(!!filter_expr) %>%
+            filter(uses<maxuses) %>% 
             mutate(diff=abs(!!ageofonset_quo-current_ageofonset)) %>% 
             arrange(diff) %>% 
             select(-diff)
@@ -126,6 +132,9 @@ matching=function(data=NULL,treatment=NULL,ageofonset=NULL,duration=NULL,sex=NUL
         if(!is.null(enexpr(duration))){controls$enter=current_duration; treatedp$enter=current_duration}
         # bind together, both treated and controls if this is the first iteration, otherwise only the controls
         matched=rbind(matched,treatedp,controls)
+        # table usage
+        picked=untreated$idx %in% controls$idx
+        untreated$uses[picked]=untreated$uses[picked]+1
       }
     }
   }
@@ -277,7 +286,9 @@ matching=function(data=NULL,treatment=NULL,ageofonset=NULL,duration=NULL,sex=NUL
     mutate(cweight=ifelse((!!treatment_quo)==0,wcluster,1),
            iweight=1/max(row_number())) %>% 
     ungroup() %>%
-    arrange(cluster,desc((!!treatment_quo)))
+    mutate(usage=(1/iweight)/sum((!!treatment_quo)==1)) %>% 
+    arrange(cluster,desc((!!treatment_quo))) %>% 
+    select(-uses)
   # delete weights if replacement == FALSE
   if(replacement==FALSE){dftrial=dftrial %>% select(-cweight,-iweight)}
   # keep unique values of unmatched patients

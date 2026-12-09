@@ -61,9 +61,6 @@ matching_methods=c("exact_greedy",
                    "psm_p_greedy_caliper_005",
                    "psm_m_greedy_noc","psm_m_greedy_caliper_01",
                    "psm_m_greedy_caliper_005")
-# cap on control re-use: share of the trial participants a control can be matched to
-# (Inf = no cap); turned into a whole number of uses, floor(maxuse*ntrt), inside the matching functions
-maxuse_values=c(Inf,0.5,0.25,0.1)
 # cox model with and without cweight: each matched dataset is analysed once per value,
 # so both versions use the same matched sets
 weighted=c(TRUE,FALSE)
@@ -111,12 +108,9 @@ with_progress({
       smdsexb=smd(dftrial$sex,dftrial$trt)$estimate
       # available ratios, as in the main study, plus Inf (1 to all available controls)
       available=c(ratio[ntrti*ratio<=nctrli],Inf)
-      # every ratio with every cap on control re-use
-      settings=expand.grid(ratio=available,maxuse=maxuse_values)
       # matching with replacement: point estimate and variances
       bind_rows(
-        lapply(seq_len(nrow(settings)),function(si){
-          ratioi=settings$ratio[si]
+        lapply(available,function(ratioi){
           # 1 to all available controls: only the methods that actually match on covariates with a caliper
           # (without a caliper all controls with a longer duration are eligible).
           # psm_m is dropped too: its caliper is on the logit ps as in psm_p, and when all controls within the
@@ -127,8 +121,7 @@ with_progress({
                   methods=methodsi,
                   landmark=730,
                   replacement=TRUE,
-                  weighted=weighted,
-                  maxuse=settings$maxuse[si])
+                  weighted=weighted)
         })
       ) %>%
         mutate(sim=t,

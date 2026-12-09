@@ -325,7 +325,7 @@ psm_matching=function(data=NULL,formula=NULL,duration=NULL,time=NULL,distance='g
     mutate(cweight=ifelse((!!treatment_quo)==0,wcluster,1),
            iweight=1/max(row_number())) %>% 
     ungroup() %>%
-    mutate(usage=(1/iweight)/nrow(matched[(!!treatment_quo)==1,])) %>% 
+    mutate(usage=(1/iweight)/sum((!!treatment_quo)==1)) %>% 
     arrange(cluster,desc((!!treatment_quo))) %>% 
     select(-uses)
   # delete weights if replacement == FALSE

@@ -23,8 +23,10 @@ pop=readRDS("C:\\Users\\P095206\\OneDrive - Amsterdam UMC\\Shared material with 
 # Source function
 
 ```{r}
-function_dirs=c("C:\\Users\\P095206\\OneDrive - Amsterdam UMC\\Shared material with Elia\\PhD\\Project 7 - Matching with replacement\\Code\\paper\\R\\dplyr\\functions\\wrapper\\time_to_event",
-                "C:\\Users\\P095206\\OneDrive - Amsterdam UMC\\Shared material with Elia\\PhD\\Project 7 - Matching with replacement\\Code\\paper\\R\\dplyr\\functions\\matching")
+# folder of the code (local git clone, not OneDrive): change only this line if the repository moves
+code_dir="C:/Users/P095206/git/simulation_study_sat_with_replacement/with_replacement_simulation_study_sat/R/dplyr"
+function_dirs=c(file.path(code_dir,"functions","wrapper","time_to_event"),
+                file.path(code_dir,"functions","matching"))
 for (i in 1:length(function_dirs)){
   files=list.files(function_dirs[i], pattern = "\\.R$", full.names = TRUE)
 sapply(files, source)

@@ -39,8 +39,10 @@ dftrial=rbind(trt[sample(1:nrow(trt),20),],
 # Source function
 
 ```{r,warning=FALSE,message=FALSE}
-function_dirs=c("C:\\Users\\P095206\\OneDrive - Amsterdam UMC\\Shared material with Elia\\PhD\\Project 7 - Matching with replacement\\Code\\paper\\R\\dplyr\\functions\\matching",
-                "C:\\Users\\P095206\\OneDrive - Amsterdam UMC\\Shared material with Elia\\PhD\\Project 7 - Matching with replacement\\Code\\paper\\R\\dplyr\\functions\\wrapper\\time_to_event")
+# folder of the code (local git clone, not OneDrive): change only this line if the repository moves
+code_dir="C:/Users/P095206/git/simulation_study_sat_with_replacement/with_replacement_simulation_study_sat/R/dplyr"
+function_dirs=c(file.path(code_dir,"functions","matching"),
+                file.path(code_dir,"functions","wrapper","time_to_event"))
 for (i in 1:length(function_dirs)){
   files=list.files(function_dirs[i], pattern = "\\.R$", full.names = TRUE)
 sapply(files, source)
@@ -211,5 +213,5 @@ rr=risk_ratio(matcheddf,model=model,
 # Knitr
 
 ```{r}
-knitr::purl("C:\\Users\\P095206\\OneDrive - Amsterdam UMC\\Shared material with Elia\\PhD\\Project 7 - Matching with replacement\\Code\\paper\\main_analysis\\unanchored\\single_methods\\single_methods.qmd")
+knitr::purl(file.path(code_dir,"main_analysis","unanchored","single_methods","single_methods.qmd"))
 ```

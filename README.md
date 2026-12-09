@@ -39,7 +39,7 @@ same as `simulation_study_sat`: development happens in `R/dplyr`; once finished,
 | matching without replacement, ratio 1-3 (all methods) | done (main study code) |
 | matching with replacement, ratio 1-3 (greedy methods) | done |
 | matching with replacement, 1 to all available (`ratio = Inf`, caliper methods: exact, psm_p 0.1 / 0.05) | done |
-| cap on control re-use (`maxuse`) | done in `psm_matching`; exact, duration matching and wrappers to do |
+| cap on control re-use (`maxuse`) | done in `psm_matching` and `exact_matching`; wrappers and analysis script to do |
 | cox model with and without `cweight` (same matched data) | done |
 | ridge cox fallback (decided once on full data, used in all refits) | done |
 | variance a: infinitesimal jackknife, `V1 + V2 - V3` | done |
@@ -105,11 +105,12 @@ each correction is applied to V1, V2 and V3 separately, before combining; each t
 definition: `maxuse` is a share of all treated patients (trial participants), turned once into a whole number of uses, `floor(maxuse * ntrt)`; a control can be picked while its uses are below that number. the cap cannot be defined on the matched sets actually formed, since how many treated go unmatched is only known after the loop. `maxuse = Inf` means no cap.
 reported per control: `usage` = uses / matched sets actually formed (describes the analysed data; can be above `maxuse` when treated go unmatched); the plain number of uses is `1 / iweight`.
 - [x] `psm_matching`: use counter per control, filter `uses < maxuses`, add one after each pick
+- [x] `exact_matching`: same; the cap filter sits inside the caliper-widening loop (no widening with the settings in `matching_call`)
 - [x] same ordering of treated as the main study (descending ps), so the hardest to match pick first
-- [x] check: `maxuse = Inf` identical to the previous version with replacement (128 of 128 matched datasets, weights included)
-- [x] check: one use per control (`maxuse = 1/ntrt`) identical to without replacement at ratio 1 (48 of 48)
-- [x] check: cap never exceeded, also when `maxuse * ntrt` is not whole (30 treated, 0.25: at most 7 uses)
-- [ ] same cap in `exact_matching` and `duration_matching`
+- [x] check: `maxuse = Inf` identical to the previous version with replacement (psm 128 of 128, exact 48 of 48 matched datasets, weights included)
+- [x] check: one use per control (`maxuse = 1/ntrt`) identical to without replacement at ratio 1 (psm 48 of 48, exact 16 of 16)
+- [x] check: cap never exceeded, also when `maxuse * ntrt` is not whole (30 treated, 0.25: at most 7 uses), psm and exact
+- [ ] decide whether `duration_matching` needs the cap (it is only the reference for confounding bias)
 - [ ] pass `maxuse` through `matching_call`, `run_matching_methods`, `run_all_matching`, add a results column (and the usage summaries, e.g. max uses, share of controls used more than once)
 - [ ] choose the cap values (e.g. 0.1, 0.25, 0.5) and add them to the analysis script
 - [ ] paper: define `maxuse` relative to trial participants, report usage relative to matched sets

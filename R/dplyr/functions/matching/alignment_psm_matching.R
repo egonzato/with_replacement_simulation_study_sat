@@ -56,8 +56,6 @@ psm_matching=function(data=NULL,formula=NULL,duration=NULL,time=NULL,distance='g
   # as MatchIt does by default (m.order='largest'); idx keeps the original position, used for the covariate matrix
   treated=data %>% filter(!!treatment_quo==1) %>% mutate(idx=row_number()) %>% arrange(desc(ps))
   untreated=data %>% filter(!!treatment_quo==0) %>% mutate(idx=row_number())
-  # plain data frames: taking rows inside the loops is much cheaper than on (grouped) tibbles
-  treated=as.data.frame(treated); untreated=as.data.frame(untreated)
   # pull duration and distance before entering
   if(!is.null(enexpr(duration))){treated_duration=treated %>% pull(!!duration_quo)}
   if(!is.null(enexpr(duration))){untreated_duration=untreated %>% pull(!!duration_quo)}
@@ -112,10 +110,19 @@ psm_matching=function(data=NULL,formula=NULL,duration=NULL,time=NULL,distance='g
           if(distance != 'mahalanobis') current_distance = treated$distance[i]
           # while loop runs until: i) one control is found or ii) current caliper is higher than the maximum allowed
           # filter for the matching criteria
-          filtered=base_filter(untreated,filter_expr)
-          # closest control first; order() is stable, so ties keep the original order (as arrange)
-          filtered=filtered[order(if (distance!='mahalanobis') abs(filtered$distance-current_distance)
-                                  else mahalanobis(untreated_cov[filtered$idx, ],treated_cov[i, ],cov_inv,inverted=TRUE)),,drop=FALSE]
+          filtered = untreated %>%
+            filter(!!filter_expr) %>%
+            { if(distance != 'mahalanobis')
+              mutate(., diff = abs(distance - current_distance))
+              else {
+                d = mutate(., diff = mahalanobis(untreated_cov[.$idx, ],
+                                                 treated_cov[i, ],
+                                                 cov_inv, inverted=TRUE))
+                d
+              }
+            } %>%
+            arrange(diff) %>%
+            select(-diff)
           # if set to TRUE, prints the number of available controls for each treated participant (given the criteria), at each sequential search
           if(history==TRUE){print(paste('Patient n.:',i,'Control n.:',j,'Available:',nrow(filtered),sep=' '))}
           if(nrow(filtered)==0){
@@ -138,7 +145,7 @@ psm_matching=function(data=NULL,formula=NULL,duration=NULL,time=NULL,distance='g
           # bind together, both treated and control if this is the first iteration, otherwise only the control
           if(j==1){matched=rbind(matched,treatedp,controls)} else{matched=rbind(matched,controls)}
           # get control id to delete from the pool of available controls
-          idxs=controls$idx; untreated=untreated[!(untreated$idx %in% idxs),,drop=FALSE]
+          idxs=controls$idx; untreated=untreated %>% filter(!(idx %in% idxs))
         }
       }
     } else {
@@ -150,10 +157,19 @@ psm_matching=function(data=NULL,formula=NULL,duration=NULL,time=NULL,distance='g
         if(distance != 'mahalanobis') current_distance = treated$distance[i]
         # while loop runs until: i) one control is found or ii) current caliper is higher than the maximum allowed
         # filter for the matching criteria
-        filtered=base_filter(untreated,filter_expr)
-          # closest control first; order() is stable, so ties keep the original order (as arrange)
-          filtered=filtered[order(if (distance!='mahalanobis') abs(filtered$distance-current_distance)
-                                  else mahalanobis(untreated_cov[filtered$idx, ],treated_cov[i, ],cov_inv,inverted=TRUE)),,drop=FALSE]
+        filtered = untreated %>%
+          filter(!!filter_expr) %>%
+          { if(distance != 'mahalanobis')
+            mutate(., diff = abs(distance - current_distance))
+            else {
+              d = mutate(., diff = mahalanobis(untreated_cov[.$idx, ],
+                                               treated_cov[i, ],
+                                               cov_inv, inverted=TRUE))
+              d
+            }
+          } %>%
+          arrange(diff) %>%
+          select(-diff)
         # if set to TRUE, prints the number of available controls for each treated participant (given the criteria), at each sequential search
         if(history==TRUE){print(paste('Patient n.:',i,'Available:',nrow(filtered),sep=' '))}
         # given that the argument ratio can be an integer or set to NULL, in matching with replacement it is needed to specify

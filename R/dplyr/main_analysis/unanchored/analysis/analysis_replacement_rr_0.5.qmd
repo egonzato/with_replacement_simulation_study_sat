@@ -23,8 +23,8 @@ pop=readRDS("C:\\Users\\P095206\\OneDrive - Amsterdam UMC\\Shared material with 
 # Source function
 
 ```{r}
-function_dirs=c("C:\\Users\\P095206\\OneDrive - Amsterdam UMC\\Shared material with Elia\\PhD\\Project 7 - Matching with replacement\\Code\\paper\\functions\\wrapper\\time_to_event",
-                "C:\\Users\\P095206\\OneDrive - Amsterdam UMC\\Shared material with Elia\\PhD\\Project 7 - Matching with replacement\\Code\\paper\\functions\\matching")
+function_dirs=c("C:\\Users\\P095206\\OneDrive - Amsterdam UMC\\Shared material with Elia\\PhD\\Project 7 - Matching with replacement\\Code\\paper\\R\\dplyr\\functions\\wrapper\\time_to_event",
+                "C:\\Users\\P095206\\OneDrive - Amsterdam UMC\\Shared material with Elia\\PhD\\Project 7 - Matching with replacement\\Code\\paper\\R\\dplyr\\functions\\matching")
 for (i in 1:length(function_dirs)){
   files=list.files(function_dirs[i], pattern = "\\.R$", full.names = TRUE)
 sapply(files, source)
@@ -85,7 +85,7 @@ with_progress({
   results=foreach(t=1:nrow(tasks), .combine = rbind,
                      .packages = c("survival","dplyr","rlang","smd","randomForest"),
                      .export = c("trt_slim","untrt_slim","weighted",
-                                 "matching","psm_matching","duration_matching","base_filter","risk_ratio",
+                                 "matching","psm_matching","duration_matching","risk_ratio",
                                  "trial_sampler",
                                  "analyse_call","analyse_call_replacement",
                                  "variance_estimator","inf_jack","theta_minus",

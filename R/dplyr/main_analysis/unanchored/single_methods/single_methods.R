@@ -1,109 +1,70 @@
----
-title: "methods"
-format: html
-editor: visual
----
-
-# Libraries
-
-```{r}
+## ----------------------------------------------------------------------------------------------------
 pacman::p_load(readxl,dplyr,tidyverse,optmatch,lpSolve,
                randomForest,survival,ggsurvfit,survminer,MatchIt,boot)
-```
 
-# Source methods
 
-```{r}
-function_dirs=c("C:\\Users\\P095206\\OneDrive - Amsterdam UMC\\Shared material with Elia\\PhD\\Project 7 - Matching with replacement\\Code\\paper\\functions\\matching",
-                "C:\\Users\\P095206\\OneDrive - Amsterdam UMC\\Shared material with Elia\\PhD\\Project 7 - Matching with replacement\\Code\\paper\\functions\\wrapper\\time_to_event")
+## ----------------------------------------------------------------------------------------------------
+function_dirs=c("C:\\Users\\P095206\\OneDrive - Amsterdam UMC\\Shared material with Elia\\PhD\\Project 7 - Matching with replacement\\Code\\paper\\R\\dplyr\\functions\\matching",
+                "C:\\Users\\P095206\\OneDrive - Amsterdam UMC\\Shared material with Elia\\PhD\\Project 7 - Matching with replacement\\Code\\paper\\R\\dplyr\\functions\\wrapper\\time_to_event")
 for (i in 1:length(function_dirs)){
   files=list.files(function_dirs[i], pattern = "\\.R$", full.names = TRUE)
 sapply(files, source)
 }
-```
 
-# Load dataset
 
-```{r}
+## ----------------------------------------------------------------------------------------------------
 pop=readRDS("C:\\Users\\P095206\\OneDrive - Amsterdam UMC\\Shared material with Elia\\PhD\\Project 5 - Simulation study in SATs\\Data\\paper\\main_analysis\\with duration\\time_to_event\\population_rr_0.25.rds")
-```
 
-## Select some patients to run functions
 
-Divide into treated and untreated
-
-```{r}
+## ----------------------------------------------------------------------------------------------------
 trt=pop %>% filter(trt==1) 
 untrt=pop %>% filter(trt==0) 
-```
 
-Smaller sample size
 
-```{r}
+## ----------------------------------------------------------------------------------------------------
 set.seed(03111963)
 dftrial=rbind(trt[sample(1:nrow(trt),20),],
             untrt[sample(1:nrow(untrt),50),]) %>% 
   select(id,ageonset,sex,calendar,event,time,duration,trt)
-```
 
-# Test procedures
 
-## Duration matching
-
-### Without replacement
-
-```{r}
+## ----------------------------------------------------------------------------------------------------
 matched=duration_matching(dftrial,treatment=trt,duration=duration,time=time,ratio=2,replacement=F)
 # extract dataset
 matcheddf=matched$dataset %>% 
   mutate(event=ifelse(time_trial>730,0,1),
          time_trial=ifelse(time_trial>730,730,time_trial))
-```
 
-Model
 
-```{r}
+## ----------------------------------------------------------------------------------------------------
 model=coxph(Surv(time_trial,event)~trt+calendar,x=T,
               data=matcheddf,robust=T,cluster=cluster)
-```
 
-Risk ratio
 
-```{r}
+## ----------------------------------------------------------------------------------------------------
 rr=risk_ratio(matcheddf,model=model,
               treatment="trt",estimand="ATT",landmark=730)[[1]]
-```
 
 
-### With replacement
-
-```{r}
+## ----------------------------------------------------------------------------------------------------
 matched=duration_matching(dftrial,treatment=trt,duration=duration,time=time,ratio=2,replacement=T)
 # extract dataset
 matcheddf=matched$dataset %>% 
   mutate(event=ifelse(time_trial>730,0,1),
          time_trial=ifelse(time_trial>730,730,time_trial))
-```
 
-Model
 
-```{r}
+## ----------------------------------------------------------------------------------------------------
 model=coxph(Surv(time_trial,event)~trt+calendar,x=T,
               data=matcheddf,robust=T,cluster=cluster)
-```
 
-Risk ratio
 
-```{r}
+## ----------------------------------------------------------------------------------------------------
 rr=risk_ratio(matcheddf,model=model,
               treatment="trt",estimand="ATT",landmark=730)[[1]]
-```
 
 
-
-## Exact matching
-
-```{r}
+## ----------------------------------------------------------------------------------------------------
 # match
 matched=matching(data=dftrial,treatment=trt,
                    ageofonset=ageonset,sex=sex,
@@ -118,31 +79,19 @@ matched=matching(data=dftrial,treatment=trt,
 matcheddf=matched$dataset %>% 
   mutate(event=ifelse(time_trial>730,0,1),
          time_trial=ifelse(time_trial>730,730,time_trial))
-```
 
-### Point estimate
 
-Run model
-
-```{r}
+## ----------------------------------------------------------------------------------------------------
 model=coxph(Surv(time_trial,event)~trt+calendar,x=T,
-              data=matcheddf,weights=iweight)
-```
+              data=matcheddf,robust=T,cluster=cluster)
 
-Point estimate
 
-```{r}
+## ----------------------------------------------------------------------------------------------------
 rr=risk_ratio(matcheddf,model=model,
               treatment="trt",estimand="ATT",landmark=730)[[1]]
-```
 
-## PSM
 
-### glm
-
-#### single procedure
-
-```{r}
+## ----------------------------------------------------------------------------------------------------
 matched=psm_matching(data=dftrial,
                      formula=trt~ageonset+sex,
                      ratio=2,
@@ -158,28 +107,18 @@ matcheddf=matched$dataset %>%
   select(id,cluster,trt,time_trial,event,calendar) %>% 
   mutate(event=ifelse(time_trial>730,0,event),
          time_trial=ifelse(time_trial>730,730,time_trial))
-```
 
-#### Point estimate
 
-Run model
-
-```{r}
+## ----------------------------------------------------------------------------------------------------
 model=coxph(Surv(time_trial,event)~trt+calendar,x=T,
               data=matcheddf,robust=T,cluster=cluster)
-```
 
-Point estimate
 
-```{r}
+## ----------------------------------------------------------------------------------------------------
 rr=risk_ratio(matcheddf,model=model,treatment="trt",estimand="ATT",landmark=730)
-```
 
-### random forest
 
-#### single procedure
-
-```{r}
+## ----------------------------------------------------------------------------------------------------
 matched=psm_matching(data=dftrial,
                      formula=trt~ageonset+I(ageonset^2)+sex,
                      ratio=2,
@@ -192,29 +131,19 @@ matched=psm_matching(data=dftrial,
                      time=time)
 # extract dataset
 matcheddf=matched$dataset
-```
 
-#### Point estimate
 
-Run model
-
-```{r}
+## ----------------------------------------------------------------------------------------------------
 model=coxph(Surv(time_trial,event)~trt+calendar,x=T,model=T,
               data=matcheddf,robust=T,cluster=cluster)
-```
 
-Point estimate
 
-```{r}
+## ----------------------------------------------------------------------------------------------------
 rr=risk_ratio(data=matcheddf,model=model,
               treatment="trt",estimand="ATT",landmark=730)
-```
 
-### mahalanobis
 
-#### single procedure
-
-```{r}
+## ----------------------------------------------------------------------------------------------------
 matched=psm_matching(data=dftrial,
                      formula=trt~ageonset+sex,
                      ratio=2,
@@ -227,26 +156,18 @@ matched=psm_matching(data=dftrial,
                      time=time)
 # extract dataset
 matcheddf=matched$dataset
-```
 
-#### Point estimate
 
-Run model
-
-```{r}
+## ----------------------------------------------------------------------------------------------------
 model=coxph(Surv(time_trial,event)~trt+calendar,x=T,
               data=matcheddf,robust=T,cluster=cluster)
-```
 
-Point estimate
 
-```{r}
+## ----------------------------------------------------------------------------------------------------
 rr=risk_ratio(data=matcheddf,model=model,
-              treatment="trt",estimand="ATT",landmark=730)[[1]]
-```
+              treatment="trt",estimand="ATT",landmark=730)
 
-# knitr
 
-```{r}
+## ----------------------------------------------------------------------------------------------------
 knitr::purl("C:\\Users\\P095206\\OneDrive - Amsterdam UMC\\Shared material with Elia\\PhD\\Project 7 - Matching with replacement\\Code\\paper\\main_analysis\\unanchored\\single_methods\\single_methods.qmd")
-```
+

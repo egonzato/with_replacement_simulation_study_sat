@@ -28,6 +28,10 @@ when few patients are available in the historical control pool some treated part
 - matching variants: 1:k, all eligible controls, cap on control re-use, weights
 - time alignment (unanchored case), if included
 
+# repository layout
+
+same as `simulation_study_sat`: development happens in `R/dplyr`; once finished, everything is duplicated into a faster base-R version in `R/base` (as in the main study, with `base_helpers.R`), checked to give identical matched datasets.
+
 # methods at a glance
 
 | component | status |
@@ -44,6 +48,7 @@ when few patients are available in the historical control pool some treated part
 | analysis script `analysis_replacement_rr_0.5.qmd` | done, tested on synthetic data |
 | t-distribution for ci | to decide |
 | comparators: V1 only, naive model-based, bootstrap without replacement | to do |
+| base-R version (`R/base`) | after `R/dplyr` is finished |
 | full run | not started |
 
 # to do
@@ -61,7 +66,7 @@ when few patients are available in the historical control pool some treated part
 - [ ] compare against the true rr in all treated
 - [ ] report bias, rmse, number of treated retained
 - [ ] reuse point estimates and bootstrap ses of the main study (only if produced with the current code version)
-- [x] sync matching functions with the main study (`simulation_study_sat` 8705a28, base-R version `R/base`, with `base_helpers.R`): exact and psm taken over (logit ps for glm, descending-ps order, optimal branches), weights block kept from this repo; duration matching is this repo's version (main study's with-replacement branch is broken) with the base-R speed-ups; without replacement the matched datasets are identical to the main study's (dplyr and base), with replacement identical to the dplyr version, matching about 3x faster
+- [x] sync matching functions with the main study (`simulation_study_sat` 8705a28, `R/dplyr`): exact and psm taken over (logit ps for glm, descending-ps order, optimal branches), weights block kept from this repo; duration matching kept from this repo (main study's with-replacement branch is broken); without replacement the matched datasets are identical to the main study's
 
 ## 3. weights
 - [x] run the cox model both with and without `cweight` on the same matched data (`weighted = c(TRUE, FALSE)`), decide from results

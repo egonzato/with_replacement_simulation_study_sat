@@ -1,4 +1,7 @@
-matching_call=function(data,ratio,methods,landmark=730,replacement=FALSE){
+matching_call=function(data,ratio,methods,landmark=730,replacement=FALSE,maxuse=Inf){
+  # cap on control re-use (maxuse, share of the trial participants): only with replacement, and not for duration matching
+  if (is.finite(maxuse) & !replacement){stop("maxuse (cap on control re-use) is only defined with replacement")}
+  if (is.finite(maxuse) & methods=="duration_matching"){stop("maxuse (cap on control re-use) is not implemented for duration matching")}
   # optimal matching is only defined without replacement
   if (replacement & grepl("optimal",methods)){stop("Optimal matching is only available without replacement: ",methods)}
   # ratio=Inf means 1 to all available: every eligible control is kept (ratio=NULL in the matching functions)
@@ -15,17 +18,18 @@ matching_call=function(data,ratio,methods,landmark=730,replacement=FALSE){
       matched=rlang::inject(matching(data=data,treatment=trt,ageofonset=ageonset,sex=sex,
                                      duration=!!duration_var,time=!!time_var,method="greedy",
                                      caliper=0.5,step=0.1,maxcaliper=0.5,ratio=ratio_m,
-                                     replacement=replacement,history=F,warning=F))
+                                     replacement=replacement,maxuse=maxuse,history=F,warning=F))
     } else if (methods=="exact_optimal"){
       matched=rlang::inject(matching(data=data,treatment=trt,ageofonset=ageonset,sex=sex,
                                      duration=!!duration_var,time=!!time_var,method="optimal",
                                      caliper=NULL,step=NULL,maxcaliper=NULL,ratio=ratio_m,
-                                     replacement=replacement,history=F,warning=F))
+                                     replacement=replacement,maxuse=maxuse,history=F,warning=F))
     } else if (methods=="psm_p_greedy_noc"){
       matched=rlang::inject(psm_matching(data=data,
                            formula=trt~ageonset+sex,
                            ratio=ratio_m,
                            replacement=replacement,
+                           maxuse=maxuse,
                            distance="glm",
                            method="greedy",
                            caliper=NULL,
@@ -36,6 +40,7 @@ matching_call=function(data,ratio,methods,landmark=730,replacement=FALSE){
                            formula=trt~ageonset+sex,
                            ratio=ratio_m,
                            replacement=replacement,
+                           maxuse=maxuse,
                            distance="glm",
                            method="greedy",
                            caliper=0.1,
@@ -46,6 +51,7 @@ matching_call=function(data,ratio,methods,landmark=730,replacement=FALSE){
                            formula=trt~ageonset+sex,
                            ratio=ratio_m,
                            replacement=replacement,
+                           maxuse=maxuse,
                            distance="glm",
                            method="greedy",
                            caliper=0.05,
@@ -56,6 +62,7 @@ matching_call=function(data,ratio,methods,landmark=730,replacement=FALSE){
                            formula=trt~ageonset+sex,
                            ratio=ratio_m,
                            replacement=replacement,
+                           maxuse=maxuse,
                            distance="mahalanobis",
                            method="greedy",
                            caliper=NULL,
@@ -66,6 +73,7 @@ matching_call=function(data,ratio,methods,landmark=730,replacement=FALSE){
                            formula=trt~ageonset+sex,
                            ratio=ratio_m,
                            replacement=replacement,
+                           maxuse=maxuse,
                            distance="mahalanobis",
                            method="greedy",
                            caliper=0.1,
@@ -76,6 +84,7 @@ matching_call=function(data,ratio,methods,landmark=730,replacement=FALSE){
                            formula=trt~ageonset+sex,
                            ratio=ratio_m,
                            replacement=replacement,
+                           maxuse=maxuse,
                            distance="mahalanobis",
                            method="greedy",
                            caliper=0.05,
@@ -86,6 +95,7 @@ matching_call=function(data,ratio,methods,landmark=730,replacement=FALSE){
                            formula=trt~ageonset+sex,
                            ratio=ratio_m,
                            replacement=replacement,
+                           maxuse=maxuse,
                            distance="glm",
                            method="optimal",
                            caliper=NULL,
@@ -96,6 +106,7 @@ matching_call=function(data,ratio,methods,landmark=730,replacement=FALSE){
                            formula=trt~ageonset+sex,
                            ratio=ratio_m,
                            replacement=replacement,
+                           maxuse=maxuse,
                            distance="mahalanobis",
                            method="optimal",
                            caliper=NULL,

@@ -55,14 +55,17 @@ untrt_slim = pop %>%
 grid=expand.grid(ntrt=c(20,30,40),nctrl=c(50,100,150))
 ratio=c(1,2,3)
 # greedy methods only: optimal matching is not defined with replacement
-matching_methods=c("duration_matching",
-                   "exact_greedy",
+# duration matching (reference for confounding bias) is not run with replacement, for now
+matching_methods=c("exact_greedy",
                    "psm_p_greedy_noc","psm_p_greedy_caliper_01",
                    "psm_p_greedy_caliper_005",
                    "psm_m_greedy_noc","psm_m_greedy_caliper_01",
                    "psm_m_greedy_caliper_005")
+# cap on control re-use: share of the trial participants a control can be matched to
+# (Inf = no cap); turned into a whole number of uses, floor(maxuse*ntrt), inside the matching functions
+maxuse_values=c(Inf,0.5,0.25,0.1)
 # cox model with and without cweight: each matched dataset is analysed once per value,
-# so both versions use the same matched sets (duration matching draws controls at random)
+# so both versions use the same matched sets
 weighted=c(TRUE,FALSE)
 # number of repetitions
 # keep n_reps and the grid equal to the main study: with doRNG, task t gets the same random stream,
@@ -108,21 +111,24 @@ with_progress({
       smdsexb=smd(dftrial$sex,dftrial$trt)$estimate
       # available ratios, as in the main study, plus Inf (1 to all available controls)
       available=c(ratio[ntrti*ratio<=nctrli],Inf)
+      # every ratio with every cap on control re-use
+      settings=expand.grid(ratio=available,maxuse=maxuse_values)
       # matching with replacement: point estimate and variances
       bind_rows(
-        lapply(available,function(ratioi){
+        lapply(seq_len(nrow(settings)),function(si){
+          ratioi=settings$ratio[si]
           # 1 to all available controls: only the methods that actually match on covariates with a caliper
-          # (without a caliper all controls with a longer duration are eligible; duration matching is only
-          # the reference for confounding bias, and with all controls it would also be too slow).
+          # (without a caliper all controls with a longer duration are eligible).
           # psm_m is dropped too: its caliper is on the logit ps as in psm_p, and when all controls within the
           # caliper are kept the distance only sets the order, so psm_m and psm_p give the same matched data
-          methodsi=if (is.infinite(ratioi)) matching_methods[!grepl("_noc|duration_matching|psm_m",matching_methods)] else matching_methods
+          methodsi=if (is.infinite(ratioi)) matching_methods[!grepl("_noc|psm_m",matching_methods)] else matching_methods
           run_all_matching(data=dftrial,
                   ratio=ratioi,
                   methods=methodsi,
                   landmark=730,
                   replacement=TRUE,
-                  weighted=weighted)
+                  weighted=weighted,
+                  maxuse=settings$maxuse[si])
         })
       ) %>%
         mutate(sim=t,

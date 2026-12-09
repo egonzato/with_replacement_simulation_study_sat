@@ -1,0 +1,127 @@
+---
+title: "pilot: variance estimators with replacement"
+format: html
+editor: visual
+---
+
+Pilot for one scenario, to check that the three variance versions behave sensibly before the full simulation.
+Scenario: 20 treated, 50 controls, true risk ratio 0.5 at 730 days, psm (glm) with replacement, ratio 2.
+
+# Libraries
+
+```{r}
+pacman::p_load(dplyr,tidyverse,rlang,randomForest,survival)
+```
+
+# Source methods
+
+```{r}
+# folder of the code (local git clone, not OneDrive): change only this line if the repository moves
+code_dir="C:/Users/P095206/git/simulation_study_sat_with_replacement/with_replacement_simulation_study_sat/R/base"
+function_dirs=c(file.path(code_dir,"functions","matching"),
+                file.path(code_dir,"functions","wrapper","time_to_event"))
+for (i in 1:length(function_dirs)){
+  files=list.files(function_dirs[i], pattern = "\\.R$", full.names = TRUE)
+  sapply(files, source)
+}
+```
+
+# Load population
+
+```{r}
+pop=readRDS("C:\\Users\\P095206\\OneDrive - Amsterdam UMC\\Shared material with Elia\\PhD\\Project 5 - Simulation study in SATs\\Data\\paper\\main_analysis\\with duration\\time_to_event\\population_rr_0.5.rds")
+trt=pop %>% filter(trt==1)
+untrt=pop %>% filter(trt==0)
+```
+
+# Settings
+
+```{r}
+nrep=100          # number of repetitions
+ntrt=20           # treated per sample
+nctrl=50          # controls per sample
+ratio=2           # controls per treated
+true_rr=0.5       # true risk ratio at 730 days in the treated
+seed=3111963      # base seed, the seed of repetition r is seed + r
+```
+
+# One repetition
+
+Draws a sample, matches with replacement, estimates the log rr and the three variances.
+The seed is set per repetition, so each repetition can be reproduced on its own.
+
+```{r}
+one_rep=function(r){
+  set.seed(seed+r)
+  # sample
+  dftrial=rbind(trt[sample(1:nrow(trt),ntrt),],
+                untrt[sample(1:nrow(untrt),nctrl),]) %>%
+    select(id,ageonset,sex,calendar,event,time,duration,trt)
+  # match
+  matched=psm_matching(data=dftrial,formula=trt~ageonset+sex,ratio=ratio,
+                       replacement=TRUE,distance='glm',method='greedy',
+                       caliper=NULL,duration=duration,time=time)
+  # analysis dataset, administrative censoring at 730 days
+  matcheddf=matched$dataset %>%
+    select(id,cluster,trt,time_trial,event,calendar,cweight) %>%
+    mutate(event=ifelse(time_trial>730,0,event),
+           time_trial=ifelse(time_trial>730,730,time_trial))
+  # estimate and variances
+  out=variance_estimator(matcheddf,formula=Surv(time_trial,event)~trt+calendar,
+                         treatment=trt,patientid=id,clusterid=cluster,weights=cweight)
+  # add repetition number, number of matched treated and events per arm
+  # (no events in the treated, or all controls with an event before 730 days, make the log rr degenerate)
+  out$rep=r
+  out$ntrt_matched=sum(matcheddf$trt==1)
+  out$events_trt=sum(matcheddf$event[matcheddf$trt==1])
+  out$events_ctrl=sum(matcheddf$event[matcheddf$trt==0])
+  out$ctrl_rows=sum(matcheddf$trt==0)
+  out$degenerate=out$events_trt==0|out$events_ctrl==out$ctrl_rows
+  out
+}
+```
+
+# Run
+
+A failed repetition gives an empty result instead of stopping the loop; the number of failures is reported below.
+
+```{r}
+start=Sys.time()
+results=lapply(seq_len(nrep),function(r){
+  tryCatch(one_rep(r),error=function(err){
+    message("repetition ",r," failed: ",conditionMessage(err)); NULL})
+})
+results=bind_rows(results)
+Sys.time()-start
+cat("failed repetitions:",nrep-n_distinct(results$rep),"\n")
+```
+
+# Summary per version
+
+- se/sd: mean estimated se divided by the empirical sd of the log rr across repetitions (1 is ideal)
+- coverage: share of 95% ci containing the true rr (0.95 is ideal; with 100 repetitions, values between about 0.91 and 0.99 are compatible with 0.95)
+- bias: mean log rr minus the true log rr
+
+Degenerate repetitions (no events in the treated, or every control with an event before 730 days) give an infinite or undefined log rr; they are counted and left out of the summary.
+
+```{r}
+cat("degenerate repetitions:",n_distinct(results$rep[results$degenerate]),"\n")
+results %>%
+  filter(!degenerate) %>%
+  group_by(version) %>%
+  summarise(reps=n(),
+            bias=mean(logrr)-log(true_rr),
+            emp_sd=sd(logrr),
+            mean_se=mean(se,na.rm=TRUE),
+            se_sd=mean_se/emp_sd,
+            coverage=mean(lower<=true_rr&upper>=true_rr,na.rm=TRUE),
+            negative=sum(negative),
+            failed_refits=sum(failed),
+            mean_V2_minus_V3=mean(V2-V3))
+```
+
+# Save
+
+```{r}
+saveRDS(results,"pilot_variance_results.rds")
+```

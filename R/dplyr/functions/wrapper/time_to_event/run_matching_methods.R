@@ -1,5 +1,5 @@
 run_matching_methods=function(data=NULL,methods=NULL,ratio=NULL,landmark=730,
-                              replacement=FALSE,weighted=TRUE){
+                              replacement=FALSE,weighted=TRUE,maxuse=Inf){
   # define quantities 
    message=NA_character_
    # define quantities for ess
@@ -8,11 +8,12 @@ run_matching_methods=function(data=NULL,methods=NULL,ratio=NULL,landmark=730,
     withCallingHandlers({
       ## match
       matched=matching_call(data=data,ratio=ratio,methods=methods,landmark=landmark,
-                            replacement=replacement)
+                            replacement=replacement,maxuse=maxuse)
       ## post-matching summaries, the same for every analysis of this matched dataset
       post=data.frame(method=methods,
                  ratio=ratio,
                  replacement=replacement,
+                 maxuse=maxuse,
                  smdagea = smd(matched$ageonset, matched$trt)$estimate,
                  smdsexa = smd(matched$sex, matched$trt)$estimate,
                  esst=NA_real_,
@@ -24,6 +25,15 @@ run_matching_methods=function(data=NULL,methods=NULL,ratio=NULL,landmark=730,
                  ntrt_post=unname(table(matched$trt)[2]),
                  nctrl_post=unname(table(matched$trt)[1]),
                  nctrl_unique_post=length(unique(matched$id[matched$trt==0])))
+      ## re-use of controls (with replacement only): uses per control = 1/iweight
+      ## max_uses: most-used control; max_usage: the same as a share of the matched sets formed;
+      ## prop_reused: share of the unique controls used more than once
+      if (replacement){
+        uses=tapply(1/matched$iweight[matched$trt==0],matched$id[matched$trt==0],max)
+        post$max_uses=max(uses)
+        post$max_usage=max(uses)/sum(matched$trt==1)
+        post$prop_reused=mean(uses>1)
+      }
       ## run model
       if (!replacement) {
         # without replacement: point estimate only, se from the bootstrap in the analysis script
@@ -67,6 +77,7 @@ run_matching_methods=function(data=NULL,methods=NULL,ratio=NULL,landmark=730,
     data.frame(method=methods,
                ratio=ratio,
                replacement=replacement,
+               maxuse=maxuse,
                weighted=if (replacement) weighted else NA,
                nctrl_unique_post=NA_real_,
                result=NA_real_,

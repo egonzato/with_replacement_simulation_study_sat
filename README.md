@@ -30,7 +30,7 @@ when few patients are available in the historical control pool some treated part
 
 # repository layout
 
-same as `simulation_study_sat`: development happens in `R/dplyr`; once finished, everything is duplicated into a faster base-R version in `R/base` (as in the main study, with `base_helpers.R`), checked to give identical matched datasets.
+same as `simulation_study_sat`: development happens in `R/dplyr`; everything is duplicated into a faster base-R version in `R/base` (as in the main study, with `base_helpers.R`), checked to give identical matched datasets. only the three matching functions differ between the two folders; any change in `R/dplyr` must be copied to `R/base`, and the matched datasets compared again.
 
 # methods at a glance
 
@@ -39,7 +39,7 @@ same as `simulation_study_sat`: development happens in `R/dplyr`; once finished,
 | matching without replacement, ratio 1-3 (all methods) | done (main study code) |
 | matching with replacement, ratio 1-3 (greedy methods) | done |
 | matching with replacement, 1 to all available (`ratio = Inf`, caliper methods: exact, psm_p 0.1 / 0.05) | done |
-| cap on control re-use (`maxuse`) | done in `psm_matching` and `exact_matching`; wrappers and analysis script to do |
+| cap on control re-use (`maxuse`: Inf, 0.5, 0.25, 0.1) | done (exact, psm; wrappers; analysis script) |
 | cox model with and without `cweight` (same matched data) | done |
 | ridge cox fallback (decided once on full data, used in all refits) | done |
 | variance a: infinitesimal jackknife, `V1 + V2 - V3` | done |
@@ -48,7 +48,7 @@ same as `simulation_study_sat`: development happens in `R/dplyr`; once finished,
 | analysis script `analysis_replacement_rr_0.5.qmd` | done, tested on synthetic data |
 | t-distribution for ci | to decide |
 | comparators: V1 only, naive model-based, bootstrap without replacement | to do |
-| base-R version (`R/base`) | after `R/dplyr` is finished |
+| base-R version (`R/base`) | done; identical matched datasets to `R/dplyr`, matching about 4x faster |
 | full run | not started |
 
 # to do
@@ -99,6 +99,7 @@ each correction is applied to V1, V2 and V3 separately, before combining; each t
     - duration matching: reference for confounding bias only, and too slow (refits grow with the square of the rows)
     - psm_m: same matched data as psm_p (caliper on logit ps, distance only sets the order)
 - [x] fix control selection in `duration_matching` with replacement (random draw)
+- duration matching is not run with replacement (for now): it is only the reference for confounding bias, and has no cap
 - [ ] cap on control re-use (`maxuse`), see below
 
 ### 6b. cap on control re-use (`maxuse`)
@@ -110,9 +111,9 @@ reported per control: `usage` = uses / matched sets actually formed (describes t
 - [x] check: `maxuse = Inf` identical to the previous version with replacement (psm 128 of 128, exact 48 of 48 matched datasets, weights included)
 - [x] check: one use per control (`maxuse = 1/ntrt`) identical to without replacement at ratio 1 (psm 48 of 48, exact 16 of 16)
 - [x] check: cap never exceeded, also when `maxuse * ntrt` is not whole (30 treated, 0.25: at most 7 uses), psm and exact
-- [ ] decide whether `duration_matching` needs the cap (it is only the reference for confounding bias)
-- [ ] pass `maxuse` through `matching_call`, `run_matching_methods`, `run_all_matching`, add a results column (and the usage summaries, e.g. max uses, share of controls used more than once)
-- [ ] choose the cap values (e.g. 0.1, 0.25, 0.5) and add them to the analysis script
+- [x] pass `maxuse` through `matching_call`, `run_matching_methods`, `run_all_matching`; results columns `maxuse`, `max_uses`, `max_usage` (share of matched sets formed), `prop_reused` (share of unique controls used more than once)
+- [x] cap values 0.5, 0.25, 0.1 (plus Inf) in the analysis script, crossed with every ratio
+- [ ] optional speed-up: when a cap does not bind (most-used control without cap within the cap), the matched data are identical to no cap, so the analysis could be copied instead of rerun
 - [ ] paper: define `maxuse` relative to trial participants, report usage relative to matched sets
 
 ## 7. simulation and evaluation

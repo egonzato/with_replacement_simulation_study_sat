@@ -1,0 +1,144 @@
+---
+title: "methods"
+format: html
+editor: visual
+---
+
+# Libraries
+
+```{r}
+pacman::p_load(readxl,dplyr,tidyverse,optmatch,lpSolve,
+               randomForest,survival,ggsurvfit,survminer,MatchIt,boot)
+```
+
+# Source methods
+
+```{r}
+# folder of the code (local git clone, not OneDrive): change only this line if the repository moves
+code_dir="C:/Users/P095206/git/simulation_study_sat_with_replacement/with_replacement_simulation_study_sat/R/base"
+function_dirs=c(file.path(code_dir,"functions","matching"),
+                file.path(code_dir,"functions","wrapper","time_to_event"))
+for (i in 1:length(function_dirs)){
+  files=list.files(function_dirs[i], pattern = "\\.R$", full.names = TRUE)
+sapply(files, source)
+}
+```
+
+# Load dataset
+
+```{r}
+pop=readRDS("C:\\Users\\P095206\\OneDrive - Amsterdam UMC\\Shared material with Elia\\PhD\\Project 5 - Simulation study in SATs\\Data\\paper\\main_analysis\\with duration\\time_to_event\\population_rr_0.5.rds")
+```
+
+## Select some patients to run functions
+
+Divide into treated and untreated
+
+```{r}
+trt=pop %>% filter(trt==1) 
+untrt=pop %>% filter(trt==0) 
+```
+
+Smaller sample size
+
+```{r}
+set.seed(03111963)
+dftrial=rbind(trt[sample(1:nrow(trt),20),],
+            untrt[sample(1:nrow(untrt),50),]) %>% 
+  select(id,ageonset,sex,calendar,event,time,duration,trt)
+```
+
+# Test procedures
+
+## PSM
+
+### glm
+
+#### single procedure
+
+```{r}
+matched=psm_matching(data=dftrial,
+                     formula=trt~ageonset+sex,
+                     ratio=2,
+                     replacement=T,
+                     distance='glm',
+                     method='greedy',
+                     #tune=TRUE,
+                     caliper=NULL,
+                     duration=duration,
+                     time=time)
+# extract dataset
+matcheddf=matched$dataset %>% 
+  select(id,cluster,trt,time_trial,event,calendar,cweight) %>% 
+  mutate(event=ifelse(time_trial>730,0,event),
+         time_trial=ifelse(time_trial>730,730,time_trial))
+```
+
+#### Point estimate
+
+Run model
+
+```{r}
+# tighter tolerance than the default, so that changes of order e are not lost in the convergence error
+# the same control is used in every refit below
+ctl=coxph.control(eps=1e-12,toler.chol=1e-13,iter.max=50)
+model=coxph(Surv(time_trial,event)~trt+calendar,x=T,weights = cweight,
+              data=matcheddf,robust=T,cluster=cluster,control=ctl)
+beta=coefficients(model)["trt"]
+```
+
+Point estimate
+
+```{r}
+rr=risk_ratio(matcheddf,model=model,treatment="trt",estimand="ATT",landmark=730,weight=cweight)
+logrr=log(rr[[1]])
+```
+
+#### infinitesimal jackknife
+
+#### single procedure
+
+```{r}
+# perturbation, the same for every row
+e=1e-5
+# dfbeta of the original fit, used as a check on the coefficient for trt
+# the matrix has no column names, so select the column by position
+# weighted=FALSE: change per unit of weight, the same scale as the perturbation
+k=which(names(coefficients(model))=="trt")
+dfb=residuals(model,type="dfbeta",weighted=FALSE)[,k]
+# vectors for the results, one value per row
+n=nrow(matcheddf)
+D=numeric(n); betas=numeric(n)
+# loop
+for (i in seq_len(n)){
+  # copy of the data, so that only row i is perturbed in this iteration
+  # (changing matcheddf itself would keep the perturbations of the previous rows)
+  dfi=matcheddf
+  dfi$w_pert=dfi$cweight
+  dfi$w_pert[i]=dfi$w_pert[i]+e
+  # re-run model with the perturbed weights
+  # no robust/cluster needed here: only the point estimates are used
+  modeli=coxph(Surv(time_trial,event)~trt+calendar,weights=w_pert,
+               data=dfi,control=ctl)
+  # betai
+  betai=coefficients(modeli)["trt"]
+  # calculate risk ratio, averaging over treated with the perturbed weights
+  rri=risk_ratio(dfi,model=modeli,treatment="trt",
+                 estimand="ATT",landmark=730,weight=w_pert)
+  logrri=log(rri[[1]])
+  # influence of row i on log rr and on beta
+  D[i]=(logrri-logrr)/e
+  betas[i]=(betai-beta)/e
+}
+# checks
+## influence on beta should equal dfbeta (same sign), differences close to zero
+summary(betas-dfb)
+## store the influences next to the ids, needed for V1, V2 and V3
+matcheddf$D=D
+```
+
+# knitr
+
+```{r}
+knitr::purl(file.path(code_dir,"main_analysis","unanchored","single_methods","single_methods.qmd"))
+```

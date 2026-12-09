@@ -21,6 +21,8 @@ duration_matching=function(data=NULL,treatment=NULL,duration,time=NULL,ratio=NUL
   filter_expr=expr((!!duration_quo)>current_duration)
   # pull for untreated, needed for distance matrix
   untreated_duration=untreated %>% pull(!!duration_quo)
+  # plain data frames: taking rows inside the loops is much cheaper than on (grouped) tibbles
+  treated=as.data.frame(treated); untreated=as.data.frame(untreated)
   # start with methods
   if(replacement==FALSE){
     # first loop looks for controls sequentially, since all treated patients need at least a control and then the procedure starts again for the j-th
@@ -31,7 +33,7 @@ duration_matching=function(data=NULL,treatment=NULL,duration,time=NULL,ratio=NUL
         # extract values for current individual, for the matching criteria
         current_duration=treated_duration[i]
         # while loop runs until: i) one control is found or ii) current caliper is higher than the maximum allowed
-        filtered=untreated %>% filter(!!filter_expr) 
+        filtered=base_filter(untreated,filter_expr) 
         # at the end of the loop, whether stopped because a number of controls was found
         # or because the caliper was greater than the maximum allowed, the number of rows is evaluated
         if(nrow(filtered)==0){
@@ -49,7 +51,7 @@ duration_matching=function(data=NULL,treatment=NULL,duration,time=NULL,ratio=NUL
         # bind together, both treated and control if this is the first iteration, otherwise only the control
         if(j==1){matched=rbind(matched,treatedp,controls)} else{matched=rbind(matched,controls)}
         # get control id to delete from the pool of available controls
-        idxs=controls$idx; untreated=untreated %>% filter(!(idx %in% idxs))
+        idxs=controls$idx; untreated=untreated[!(untreated$idx %in% idxs),,drop=FALSE]
       }
     }
   } else {
@@ -58,7 +60,7 @@ duration_matching=function(data=NULL,treatment=NULL,duration,time=NULL,ratio=NUL
       # extract values for current individual, for the matching criteria
       current_duration=treated_duration[i]; filtered=NULL; controls=NULL; treatedp=NULL
       # while loop runs until: i) one control is found or ii) current caliper is higher than the maximum allowed
-      filtered=untreated %>% filter(!!filter_expr) 
+      filtered=base_filter(untreated,filter_expr) 
       # if set to TRUE, prints the number of available controls for each treated participant (given the criteria), at each sequential search
       if(history==TRUE){print(paste('Patient n.:',i,'Available:',nrow(filtered),sep=' '))}
       # given that the argument ratio can be an integer or set to NULL, in matching with replacement it is needed to specify

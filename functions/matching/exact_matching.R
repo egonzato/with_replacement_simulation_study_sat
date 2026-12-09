@@ -17,6 +17,8 @@ matching=function(data=NULL,treatment=NULL,ageofonset=NULL,duration=NULL,sex=NUL
   # divide into treated and untreated
   treated=data %>% filter(!!treatment_quo==1) %>% mutate(idx=row_number())
   untreated=data %>% filter(!!treatment_quo==0) %>% mutate(idx=row_number())
+  # plain data frames: taking rows inside the loops is much cheaper than on (grouped) tibbles
+  treated=as.data.frame(treated); untreated=as.data.frame(untreated)
   # pull before entering the loop to avoid inefficiency
   treated_ageofonset=treated %>% pull(!!ageofonset_quo)
   #treated_duration=treated %>% pull(!!duration_quo)
@@ -56,11 +58,9 @@ matching=function(data=NULL,treatment=NULL,ageofonset=NULL,duration=NULL,sex=NUL
           while(current_caliper<=maxcaliper){
             # filter for the matching criteria
             # closest age of onset first, so that the nearest eligible control is picked
-            filtered=untreated %>% 
-              filter(!!filter_expr) %>%
-              mutate(diff=abs(!!ageofonset_quo-current_ageofonset)) %>% 
-              arrange(diff) %>% 
-              select(-diff)
+            filtered=base_filter(untreated,filter_expr)
+            # closest age of onset first; order() is stable, so ties keep the original order (as arrange)
+            filtered=filtered[order(abs(rlang::eval_tidy(ageofonset_quo,filtered)-current_ageofonset)),,drop=FALSE]
             # if set to TRUE, prints the number of available controls for each treated participant (given the criteria), at each sequential search
             if(history==TRUE){print(paste('Patient n.:',i,'Control n.:',j,'Caliper:',current_caliper,'Available:',nrow(filtered),sep=' '))}
             # if controls are found, then the loop stops, otherwise, the caliper is updated and the search starts with the new caliper
@@ -84,7 +84,7 @@ matching=function(data=NULL,treatment=NULL,ageofonset=NULL,duration=NULL,sex=NUL
           # bind together, both treated and control if this is the first iteration, otherwise only the control
           if(j==1){matched=rbind(matched,treatedp,controls)} else{matched=rbind(matched,controls)}
           # get control id to delete from the pool of available controls
-          idxs=controls$idx; untreated=untreated %>% filter(!(idx %in% idxs))
+          idxs=controls$idx; untreated=untreated[!(untreated$idx %in% idxs),,drop=FALSE]
         }
       }
     } else {
@@ -97,11 +97,9 @@ matching=function(data=NULL,treatment=NULL,ageofonset=NULL,duration=NULL,sex=NUL
           current_ageofonset=treated_ageofonset[i]; if(!is.null(enexpr(duration))){current_duration=treated_duration[i]}; if(!is.null(enexpr(sex))){current_sex=treated_sex[i]}
           # filter for the matching criteria
           # closest age of onset first, so that the nearest eligible controls are picked
-          filtered=untreated %>% 
-            filter(!!filter_expr) %>%
-            mutate(diff=abs(!!ageofonset_quo-current_ageofonset)) %>% 
-            arrange(diff) %>% 
-            select(-diff)
+          filtered=base_filter(untreated,filter_expr)
+            # closest age of onset first; order() is stable, so ties keep the original order (as arrange)
+            filtered=filtered[order(abs(rlang::eval_tidy(ageofonset_quo,filtered)-current_ageofonset)),,drop=FALSE]
           # if set to TRUE, prints the number of available controls for each treated participant (given the criteria), at each sequential search
           if(history==TRUE){print(paste('Patient n.:',i,'Caliper:',current_caliper,'Available:',nrow(filtered),sep=' '))}
           # given that the argument ratio can be an integer or set to NULL, in matching with replacement it is needed to specify

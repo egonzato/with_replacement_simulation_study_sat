@@ -61,7 +61,7 @@ when few patients are available in the historical control pool some treated part
 - [ ] compare against the true rr in all treated
 - [ ] report bias, rmse, number of treated retained
 - [ ] reuse point estimates and bootstrap ses of the main study (only if produced with the current code version)
-- [x] sync matching functions with the main study (`simulation_study_sat` 8705a28, `R/dplyr`): exact and psm taken over (logit ps for glm, descending-ps order, optimal branches), weights block kept from this repo; duration matching kept from this repo (main study's with-replacement branch is broken); without replacement the matched datasets are identical to the main study's
+- [x] sync matching functions with the main study (`simulation_study_sat` 8705a28, base-R version `R/base`, with `base_helpers.R`): exact and psm taken over (logit ps for glm, descending-ps order, optimal branches), weights block kept from this repo; duration matching is this repo's version (main study's with-replacement branch is broken) with the base-R speed-ups; without replacement the matched datasets are identical to the main study's (dplyr and base), with replacement identical to the dplyr version, matching about 3x faster
 
 ## 3. weights
 - [x] run the cox model both with and without `cweight` on the same matched data (`weighted = c(TRUE, FALSE)`), decide from results

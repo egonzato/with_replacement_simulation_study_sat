@@ -1,27 +1,27 @@
-weighted_bootstrap=function(data=NULL,id=NULL,B=200,seed=181299,f=NULL){
+weighted_bootstrap=function(data,formula,id,B=200,seed=181299,weights=NULL,landmark=730){
   # tighter tolerance than the default
   ctl=coxph.control(eps=1e-12,toler.chol=1e-13,iter.max=50)
-  # get id out
-  id_enquo=enquo(id)
-  # initialize vector
-  logrrs=c()
-  # set seed
-  set.seed(seed)
+  environment(f)=environment()
+  # get variables out
+  id_quo=enquo(patientid); w_quo=enquo(weights); trt_name=as_name(enquo(treatment))
+  # analysis weight (e.g. cweight), 1 if none
+  data$w_orig=if (quo_is_null(w_quo)) 1 else pull(data,!!w_quo)
+  # only set a seed when asked: inside the simulation doRNG already gives each task its own stream
+  if (!is.null(seed)) set.seed(seed)
+  logrrs=rep(NA_real_,B)
   for (b in 1:B){
     # perturb weights
     dfi=data %>% 
       group_by(!!id_enquo) %>% 
-      mutate(w_pert=cweight*rexp(1)) %>% 
-      ungroup()
+      mutate(xi=rexp(1)) %>% 
+      ungroup() %>%
+      mutate(w_pert=w_orig*xi)
     # re-run model with the perturbed weights
-    # no robust/cluster needed here: only the point estimates are used
-    modeli=coxph(f,weights=w_pert,data=dfi,control=ctl)
-    # calculate risk ratio, averaging over treated with the perturbed weights
-    rri=risk_ratio(dfi,model=modeli,treatment="trt",estimand="ATT",landmark=730,weight=w_pert)
-    logrri=log(rri[[1]])
-    # pile up
-    logrrs=c(logrrs,logrri)  
+    logrrs[b]=tryCatch({
+      modeli=coxph(formula,weights=w_pert,data=dfi,control=ctl)
+      log(risk_ratio(dfi,model=modeli,treatment=trt_name,estimand="ATT",
+                     landmark=landmark,weight=w_pert)[[1]])
+    },error=function(e) NA_real_)
   }
-  se=sd(logrrs)
-  return(se)
+  list(se=sd(logrrs,na.rm=TRUE),failed=sum(is.na(logrrs)),logrrs=logrrs)
 }

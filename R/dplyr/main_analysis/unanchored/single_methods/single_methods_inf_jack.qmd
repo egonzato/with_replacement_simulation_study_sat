@@ -199,7 +199,9 @@ for (b in 1:B){
 Formula
 
 ```{r}
-se=weighted_bootstrap(matcheddf,id=id,B=10,f=Surv(time_trial,event)~trt+calendar)
+se=weighted_bootstrap(matcheddf,patientid=id,B=10,
+                      formula=Surv(time_trial,event)~trt+calendar,
+                      weights=cweight)
 ```
 
 # knitr

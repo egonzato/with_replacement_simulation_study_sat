@@ -1,7 +1,7 @@
-weighted_bootstrap=function(data,formula,id,B=200,seed=181299,weights=NULL,landmark=730){
+weighted_bootstrap=function(data,formula,patientid,B=200,seed=NULL,weights=NULL,landmark=730,treatment=trt){
   # tighter tolerance than the default
   ctl=coxph.control(eps=1e-12,toler.chol=1e-13,iter.max=50)
-  environment(f)=environment()
+  environment(formula)=environment()
   # get variables out
   id_quo=enquo(patientid); w_quo=enquo(weights); trt_name=as_name(enquo(treatment))
   # analysis weight (e.g. cweight), 1 if none
@@ -12,7 +12,7 @@ weighted_bootstrap=function(data,formula,id,B=200,seed=181299,weights=NULL,landm
   for (b in 1:B){
     # perturb weights
     dfi=data %>% 
-      group_by(!!id_enquo) %>% 
+      group_by(!!id_quo) %>% 
       mutate(xi=rexp(1)) %>% 
       ungroup() %>%
       mutate(w_pert=w_orig*xi)

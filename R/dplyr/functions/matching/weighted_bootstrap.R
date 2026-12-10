@@ -4,6 +4,7 @@ weighted_bootstrap=function(data,formula,patientid,B=200,seed=NULL,weights=NULL,
   environment(formula)=environment()
   # get variables out
   id_quo=enquo(patientid); w_quo=enquo(weights); trt_name=as_name(enquo(treatment))
+  if (quo_is_missing(id_quo)) stop("patientid must be supplied (one weight per patient)")
   # analysis weight (e.g. cweight), 1 if none
   data$w_orig=if (quo_is_null(w_quo)) 1 else pull(data,!!w_quo)
   # only set a seed when asked: inside the simulation doRNG already gives each task its own stream

@@ -48,6 +48,7 @@ same as `simulation_study_sat`: development happens in `R/dplyr`; everything is 
 | analysis script `analysis_replacement_rr_0.5.qmd` | done, tested on synthetic data |
 | t-distribution for ci | to decide |
 | comparators: V1 only, naive model-based, bootstrap without replacement | to do |
+| weighted bootstrap with replacement (matching held fixed) | to do (Elia drafting); may be dropped later |
 | base-R version (`R/base`) | done; identical matched datasets to `R/dplyr`, matching about 4x faster |
 | full run | not started |
 
@@ -92,6 +93,21 @@ each correction is applied to V1, V2 and V3 separately, before combining; each t
 ## 5. bridge with the main study
 - [ ] apply the infinitesimal jackknife also without replacement (reduces to V1) and compare with bootstrap
 - [ ] extra comparators with replacement: V1 only, naive model-based variance
+
+## 5b. weighted bootstrap with replacement (comparator, may be dropped later)
+why: the naive bootstrap (resample, re-match) is invalid with replacement (Abadie & Imbens 2008); the weighted bootstrap keeps the matching fixed and only perturbs patients' weights (Otsu & Rai 2017, JASA; bias correction caveat in Walsh, Jentsch & Hossain 2021). it is the resampling counterpart of the infinitesimal jackknife; it answers the supervisor's question on bootstrap with weights.
+- [ ] function: B refits; one random weight per patient (`rexp(1)`, mean 1, variance 1) on all of that patient's rows, times `cweight` when weighted; refit cox and recompute log rr with `risk_ratio()` (perturbed weights also in the averaging over treated); se = sd of the B log rr
+- [ ] `tryCatch` per refit: failed fits stored as NA and counted
+- [ ] same model as the main analysis (ridge formula if the main fit fell back to ridge)
+- [ ] optional: matched-set level too, weight = patient weight x set weight (Owen's pigeonhole bootstrap, mildly conservative)
+- [ ] choose B (>= 500: monte carlo error of the se about se/sqrt(2B), ~3%) and whether to run it on all scenarios or a subset (B refits per dataset, the most expensive part)
+- [ ] add to `analyse_call_replacement` / results columns (`se_boot`, `boot_failed`), copy to `R/base`
+- first checks on synthetic data (8 matched datasets, B=200): bootstrap se between version a (9-15% lower) and version c (4-12% higher); se almost unchanged with or without `cweight`, the point estimate moves (log rr by 0.05 at ratio 2-3, 0.10 at ratio Inf)
+
+## 5c. notes for the supervisor
+- `cweight` is the usual matching weight (as in MatchIt): it defines the estimand (ATT) and changes the point estimate, not the bootstrap's validity; re-matching is what breaks the bootstrap
+- `iweight` is not an analysis weight: it makes each unique control count once, undoing the balance that re-use provides; re-use is handled in the variance (patient-level clustering V2, one bootstrap weight per patient); keep `1/iweight` as the number of uses
+- propensity score uncertainty: ignored, as in Austin & Cafri (variance conditional on the estimated score and matched sets); the simulation's coverage shows whether it matters (exact matching, without a score, as a control); Abadie & Imbens (2016) for the analytic correction in simpler estimators
 
 ## 6. matching variants
 - [x] 1 to all available controls (`ratio = Inf`): caliper methods only

@@ -53,6 +53,12 @@ args_override=c(file.path(Sys.getenv("REPL_OUT"),"full_base"))   # or "full" for
 source(file.path(Sys.getenv("REPL_CODE"),"main_analysis/unanchored/full_analysis/estimate_time.R"))
 ```
 
+report: `main_analysis/unanchored/reporting/report.qmd`, adapted from the main study's report (Morris et al. measures with MCSE). Choose the analysis (`main_sweep` or `full`), the code version (`base` or `dplyr`) and a run label in the settings chunk, or in the console before running the chunks:
+```r
+report_analysis="full"; report_version="base"; report_run="pilot"
+```
+it reads the combined files, or the job files directly (pilot), and adds the main study's results without replacement when they are found (`include_main_study`). SE-based measures (model SE, SE ratio, coverage, rejection, share without SE) are given per SE version (a, b, c, weighted bootstrap). figures and tables go to `REPL_OUT/report/<analysis>/<run>/`.
+
 HELIOS: the commands (test, pilot, full) are in the header of `run.slurm`. a test task here (30 x 100, B = 10) took about 6 minutes for the full analysis and 1.5 minutes for the main sweep, mostly the jackknife (version c refits).
 
 # methods at a glance
@@ -160,6 +166,7 @@ reported per control: `usage` = uses / matched sets actually formed (describes t
 ## 7. simulation and evaluation
 - [x] run scripts for the laptop and HELIOS: `main_analysis/unanchored/full_analysis` (main sweep + caps + bootstrap) and `main_analysis/unanchored/main_sweep`, in `R/dplyr` and `R/base`; `estimate_time.R` predicts the cost of every version from a pilot
 - [ ] pilot on the laptop and on HELIOS (`full_analysis`), predict R = 2000, B = 200; then decide on caps and bootstrap
+- [x] report (`reporting/report.qmd`): measures per variant (weighted, unweighted, without replacement from the main study), ratio (incl. 1:all), cap and SE version; tested on a small fake pilot
 - [ ] full run
 - [ ] performance measures: bias, rmse, se/sd ratio, coverage, type I error, treated retained, proportion of re-used controls, controls gained (`nctrl_post`, `nctrl_unique_post`)
 - [ ] optional comparators: full matching, iptw (ATT)

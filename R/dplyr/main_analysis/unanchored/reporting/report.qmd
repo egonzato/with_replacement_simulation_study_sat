@@ -1,0 +1,722 @@
+---
+title: "Matching with replacement: performance"
+format:
+  html:
+    embed-resources: true
+    toc: true
+params:
+  analysis: "main_sweep"
+  version: "base"
+  run: "pilot"
+editor: visual
+---
+
+Performance of matching with replacement (unanchored, time-to-event), adapted from the main study's `report.qmd`. Performance measures and Monte Carlo standard errors (MCSE) follow Morris, White and Crowther (2019), Table 6, on the log scale of the risk ratio.
+
+What is new compared to the main study's report:
+
+-   **variant**: each matched dataset is analysed with and without `cweight` (`with, weighted` and `with, unweighted`); when the main study's results are available, matching without replacement on the same samples is added as `without`
+-   **ratio** `1:all`: all controls within the caliper (caliper methods only)
+-   **SE version**: every estimate has several standard errors, so the SE-based measures (model SE, SE ratio, coverage, rejection) are given per version: infinitesimal jackknife (a), with degrees-of-freedom correction (b), delete-one jackknife (c), weighted bootstrap (full analysis only), and the main study's bootstrap for `without`
+-   **cap** (full analysis only): maximum reuse of a control, as a share of the treated
+-   **reuse**: how often controls are used more than once
+
+Only the **settings** chunk changes between runs.
+
+# Libraries
+
+```{r}
+suppressPackageStartupMessages({library(dplyr); library(tidyr); library(ggplot2); library(readr)})
+```
+
+# Settings
+
+```{r}
+# which analysis: "main_sweep" or "full"; which code version: "base" or "dplyr"
+# (set report_analysis / report_version / report_run in the console before running the chunks, so this file needs no editing)
+# rendering (terminal): quarto render report.qmd -P analysis:main_sweep -P version:base -P run:pilot --output report_main_sweep_pilot.html
+analysis_key=if (exists("report_analysis")) report_analysis else if (exists("params")) params$analysis else "main_sweep"
+code_version=if (exists("report_version")) report_version else if (exists("params")) params$version else "base"
+run_label=if (exists("report_run")) report_run else if (exists("params")) params$run else "pilot"
+for (v in c("REPL_OUT","SIM_PROJECT")) if (Sys.getenv(v)=="") stop("set ",v," (~/.Renviron)")
+folder=paste0(analysis_key,if (code_version=="base") "_base" else "")
+all_effects=c("1","0.75","0.5","0.25")
+# results: the combined file per effect size (combine.R); if missing, the job files themselves (e.g. a pilot)
+read_effect=function(e){
+  combined=file.path(Sys.getenv("REPL_OUT"),paste0("results_",folder,"_rr_",e,".rds"))
+  if (file.exists(combined)) return(readRDS(combined))
+  jobs=list.files(file.path(Sys.getenv("REPL_OUT"),folder),
+                  pattern=paste0("^results_rr_",gsub(".","\\.",e,fixed=TRUE),"_.*\\.rds$"),full.names=TRUE)
+  if (length(jobs)==0) return(NULL)
+  bind_rows(lapply(jobs,readRDS))
+}
+# without replacement, from the main study (same samples with the same seeds and chunks of 50); FALSE to leave it out
+include_main_study=TRUE
+main_study_file=function(e) file.path(Sys.getenv("SIM_PROJECT"),"Data/paper/main_analysis/with duration/time_to_event",
+                                      paste0("results_rr_",e,"_hpc.rds"))
+# reference scenario shown in this document (all scenarios are saved in out_dir)
+ref_effect="0.5"; ref_ntrt=30; ref_nctrl=100
+# SE version used in figures that show one version only
+ref_se="jackknife (c)"
+# folder where all figures and tables are saved
+out_dir=paste0(file.path(Sys.getenv("REPL_OUT"),"report",folder,run_label),"/")
+dir.create(out_dir,recursive=TRUE,showWarnings=FALSE)
+branch=paste0("With replacement (",gsub("_"," ",analysis_key),")")
+scenario_label=function(ntrt,nctrl) paste0(ntrt," treated, ",nctrl," controls")
+file_tag=function(...) gsub("[^A-Za-z0-9.]+","_",paste(folder,...,sep="_"))
+```
+
+# Load results
+
+```{r}
+results=bind_rows(lapply(all_effects,function(e){
+  r=read_effect(e)
+  if (is.null(r)) NULL else r %>% mutate(effect=e)
+}))
+if (nrow(results)==0) stop("no results for ",folder," in ",Sys.getenv("REPL_OUT"))
+effects=intersect(all_effects,unique(results$effect))
+# rows without replacement from the main study: the same matching methods and ratios as here
+main_study=NULL
+if (include_main_study){
+  main_study=bind_rows(lapply(effects,function(e){
+    f=main_study_file(e)
+    if (!file.exists(f)) return(NULL)
+    readRDS(f) %>% filter(method %in% unique(results$method)) %>% mutate(effect=e)
+  }))
+  if (nrow(main_study)==0) main_study=NULL
+}
+cat(if (is.null(main_study)) "main study results (without replacement): not found, not shown\n"
+    else sprintf("main study results (without replacement): %d rows\n",nrow(main_study)))
+results=bind_rows(
+  results %>% mutate(variant=ifelse(weighted,"with, weighted","with, unweighted"),
+                     cap=ifelse(is.infinite(maxuse),"no cap",paste0("cap ",maxuse))),
+  if (!is.null(main_study)) main_study %>% mutate(variant="without",cap="no cap")
+) %>%
+  mutate(truth=as.numeric(effect),
+         effect=factor(effect,levels=effects),
+         ratio=ifelse(is.infinite(ratio),"1:all",paste0("1:",ratio)),
+         ratio=factor(ratio,levels=c("1:1","1:2","1:3","1:all")),
+         variant=factor(variant,levels=c("with, weighted","with, unweighted","without")),
+         cap=factor(cap,levels=c("no cap",paste0("cap ",sort(unique(maxuse[is.finite(maxuse)]),decreasing=TRUE)))),
+         result=ifelse(is.finite(result),result,NA_real_),
+         est=log(result),theta=log(truth),null=0)
+# columns that only some results have
+for (v in c("class","ntrt_event_post","nctrl_event_post","events_trt_2y","ntrt_post","smdageb","smdagea","smdsexb","smdsexa",
+            "message","se_a","se_b","se_c","se_boot","se_log","B","boot_failed","failed_c","max_uses","prop_reused",
+            "nctrl_unique_post","nctrl_post")){
+  if (!v %in% names(results)) results[[v]]=NA
+}
+# repetitions per method and scenario
+results %>% count(effect,variant,cap,method,ratio,ntrt,nctrl) %>% group_by(variant,cap) %>%
+  summarise(min_reps=min(n),max_reps=max(n),.groups="drop")
+```
+
+One row per estimate and SE version: the SE-based measures are computed on this long table. A negative variance gives no SE (NA): those repetitions are left out of coverage and counted in `negative`.
+
+```{r}
+with_rows=results %>% filter(variant!="without")
+has_boot=any(!is.na(with_rows$se_boot))
+results_se=bind_rows(
+  with_rows %>% mutate(se_version="IJ (a)",se_est=se_a),
+  with_rows %>% mutate(se_version="IJ, df-corrected (b)",se_est=se_b),
+  with_rows %>% mutate(se_version="jackknife (c)",se_est=se_c),
+  if (has_boot) with_rows %>% filter(!is.na(B),B>0) %>% mutate(se_version="weighted bootstrap",se_est=se_boot),
+  results %>% filter(variant=="without") %>% mutate(se_version="bootstrap (main study)",se_est=se_log)
+)
+se_levels=intersect(c("IJ (a)","IJ, df-corrected (b)","jackknife (c)","weighted bootstrap","bootstrap (main study)"),
+                    unique(results_se$se_version))
+results_se=results_se %>% mutate(se_version=factor(se_version,levels=se_levels))
+if (!ref_se %in% se_levels) ref_se=se_levels[1]
+```
+
+# Simulated data
+
+One row per repetition, before matching.
+
+```{r}
+simulated=results %>%
+  filter(variant!="without") %>%
+  distinct(effect,ntrt,nctrl,sim,.keep_all=TRUE) %>%
+  group_by(effect,truth,ntrt,nctrl) %>%
+  summarise(repetitions=n(),
+            smd_age=mean(abs(smdageb),na.rm=TRUE),
+            smd_sex=mean(abs(smdsexb),na.rm=TRUE),
+            events_trt_2y=mean(as.numeric(events_trt_2y),na.rm=TRUE),
+            .groups="drop") %>%
+  mutate(across(where(is.numeric),~ifelse(is.nan(.x),NA_real_,.x)))
+simulated
+write_csv(simulated,paste0(out_dir,"simulated_data_",folder,".csv"))
+```
+
+# Methods
+
+```{r}
+describe=function(m){
+  tibble(method=m) %>% mutate(
+    family=case_when(grepl("^exact",m)~"Exact matching",
+                     grepl("^psm_p",m)~"PSM, propensity score",
+                     grepl("^psm_m",m)~"PSM, Mahalanobis",
+                     m=="duration_matching"~"Duration only",
+                     TRUE~m),
+    caliper=case_when(grepl("caliper_005",m)~"caliper 0.05",grepl("caliper_01",m)~"caliper 0.1",
+                      grepl("noc",m)~"no caliper",TRUE~""),
+    label=ifelse(caliper!="",paste0("greedy, ",caliper),"greedy"))
+}
+family_levels=c("Duration only","Exact matching","PSM, propensity score","PSM, Mahalanobis")
+label_levels=c("greedy","greedy, no caliper","greedy, caliper 0.1","greedy, caliper 0.05")
+methods=describe(unique(results$method)) %>%
+  mutate(family=factor(family,levels=intersect(family_levels,family)),
+         label=factor(label,levels=rev(intersect(label_levels,label))))
+methods
+```
+
+# Performance measures
+
+All measures use the repetitions in which the method produced an estimate; failures are reported separately.
+
+## Point estimate, matching and reuse
+
+```{r}
+keys=c("effect","truth","method","ratio","variant","cap","ntrt","nctrl")
+metrics=results %>%
+  group_by(across(all_of(keys))) %>%
+  summarise(
+    n_sim=n(),
+    n_ok=sum(!is.na(est)),
+    fail=mean(is.na(est)),
+    # an estimate, but not all treated were kept (caliper, no eligible control)
+    partial=ifelse(all(is.na(ntrt_post)),NA_real_,mean(!is.na(est) & ntrt_post<ntrt,na.rm=TRUE)),
+    ridge=ifelse(all(is.na(class)),NA_real_,mean(class[!is.na(est)]=="coxph.penal",na.rm=TRUE)),
+    events_trt=mean(ntrt_event_post[!is.na(est)],na.rm=TRUE),
+    events_ctrl=mean(nctrl_event_post[!is.na(est)],na.rm=TRUE),
+    warn=mean(!is.na(est) & !is.na(message) & message!=""),
+    bias=mean(est-theta,na.rm=TRUE),
+    mcse_bias=sd(est,na.rm=TRUE)/sqrt(n_ok),
+    medbias=median(est-theta,na.rm=TRUE),
+    relbias=100*(mean(result,na.rm=TRUE)/first(truth)-1),
+    empse=sd(est,na.rm=TRUE),
+    mcse_empse=empse/sqrt(2*(n_ok-1)),
+    mse=mean((est-theta)^2,na.rm=TRUE),
+    mcse_mse=sqrt(sum(((est-theta)^2-mse)^2,na.rm=TRUE)/(n_ok*(n_ok-1))),
+    kept=mean(ntrt_post/ntrt,na.rm=TRUE),
+    smd_age_before=mean(abs(smdageb),na.rm=TRUE),
+    smd_age_after=mean(abs(smdagea),na.rm=TRUE),
+    smd_sex_before=mean(abs(smdsexb),na.rm=TRUE),
+    smd_sex_after=mean(abs(smdsexa),na.rm=TRUE),
+    # controls: rows in the matched data and unique patients; reuse (with replacement only)
+    nctrl_rows=mean(nctrl_post,na.rm=TRUE),
+    nctrl_unique=mean(nctrl_unique_post,na.rm=TRUE),
+    max_uses=mean(max_uses,na.rm=TRUE),
+    prop_reused=mean(prop_reused,na.rm=TRUE),
+    .groups="drop") %>%
+  mutate(rmse=sqrt(mse),
+         mcse_rmse=mcse_mse/(2*rmse),
+         across(where(is.numeric),~ifelse(is.nan(.x),NA_real_,.x))) %>%
+  left_join(methods,by="method")
+write_csv(metrics %>% select(-family,-caliper,-label),paste0(out_dir,"performance_point_",folder,".csv"))
+```
+
+## Standard errors, per SE version
+
+```{r}
+z=qnorm(0.975)
+metrics_se=results_se %>%
+  group_by(across(all_of(c(keys,"se_version")))) %>%
+  summarise(
+    n_ok=sum(!is.na(est)),
+    # negative variance (versions a, b, c) or failed bootstrap: estimate without SE
+    negative=mean(!is.na(est) & is.na(se_est)),
+    n_se=sum(!is.na(est) & !is.na(se_est)),
+    modse=sqrt(mean(se_est[!is.na(est)]^2,na.rm=TRUE)),
+    mcse_modse=sqrt(var(se_est[!is.na(est)]^2,na.rm=TRUE)/(4*n_se*modse^2)),
+    cover=mean((abs(est-theta)<=z*se_est)[!is.na(est) & !is.na(se_est)]),
+    reject=mean((abs(est-null)>z*se_est)[!is.na(est) & !is.na(se_est)]),
+    .groups="drop") %>%
+  left_join(metrics %>% select(all_of(keys),empse,mcse_empse,bias,rmse),by=keys) %>%
+  mutate(se_ratio=modse/empse,
+         relerr_se=100*(se_ratio-1),
+         mcse_relerr_se=100*se_ratio*sqrt(mcse_modse^2/modse^2+mcse_empse^2/empse^2),
+         mcse_se_ratio=mcse_relerr_se/100,
+         mcse_cover=sqrt(cover*(1-cover)/n_se),
+         mcse_reject=sqrt(reject*(1-reject)/n_se),
+         across(where(is.numeric),~ifelse(is.nan(.x),NA_real_,.x))) %>%
+  left_join(methods,by="method")
+write_csv(metrics_se %>% select(-family,-caliper,-label),paste0(out_dir,"performance_se_",folder,".csv"))
+```
+
+# Tables for the reference scenario
+
+Estimate (Monte Carlo SE). No cap; the caps are in their own section.
+
+```{r}
+fmt=function(x,mc,d=3) ifelse(is.na(x),"",ifelse(is.na(mc),sprintf(paste0("%.",d,"f"),x),
+                                                   sprintf(paste0("%.",d,"f (%.",d,"f)"),x,mc)))
+make_table=function(eff,nt,nc,cp="no cap"){
+  metrics %>% filter(effect==eff,ntrt==nt,nctrl==nc,cap==cp) %>%
+    arrange(family,desc(label),ratio,variant) %>%
+    transmute(Family=family,Method=label,Ratio=ratio,Variant=variant,
+              Bias=fmt(bias,mcse_bias),`Empirical SE`=fmt(empse,mcse_empse),RMSE=fmt(rmse,mcse_rmse),
+              `Treated kept`=fmt(kept,NA,2),`Unique controls`=fmt(nctrl_unique,NA,1),
+              `Max uses`=fmt(max_uses,NA,1),`Share reused`=fmt(prop_reused,NA,2),Failed=fmt(fail,NA,2))
+}
+make_table_se=function(eff,nt,nc,cp="no cap"){
+  metrics_se %>% filter(effect==eff,ntrt==nt,nctrl==nc,cap==cp) %>%
+    arrange(family,desc(label),ratio,variant,se_version) %>%
+    transmute(Family=family,Method=label,Ratio=ratio,Variant=variant,SE=se_version,
+              `Model SE`=fmt(modse,mcse_modse),`Empirical SE`=fmt(empse,mcse_empse),
+              `SE ratio`=fmt(se_ratio,mcse_se_ratio,2),Coverage=fmt(cover,mcse_cover),
+              `Rejection rate`=fmt(reject,mcse_reject),Negative=fmt(negative,NA,3))
+}
+knitr::kable(make_table(ref_effect,ref_ntrt,ref_nctrl))
+knitr::kable(make_table_se(ref_effect,ref_ntrt,ref_nctrl))
+```
+
+```{r}
+for (eff in levels(metrics$effect)){
+  scen=metrics %>% filter(effect==eff) %>% distinct(ntrt,nctrl)
+  for (i in seq_len(nrow(scen))){
+    write_csv(make_table(eff,scen$ntrt[i],scen$nctrl[i]),paste0(out_dir,file_tag("table",eff,scen$ntrt[i],scen$nctrl[i]),".csv"))
+    write_csv(make_table_se(eff,scen$ntrt[i],scen$nctrl[i]),paste0(out_dir,file_tag("table_se",eff,scen$ntrt[i],scen$nctrl[i]),".csv"))
+  }
+}
+```
+
+# Figures
+
+## Settings shared by all figures
+
+```{r}
+ratio_colours=c("1:1"="#1b9e77","1:2"="#d95f02","1:3"="#7570b3","1:all"="#e7298a")
+variant_shapes=c("with, weighted"=16,"with, unweighted"=1,"without"=4)
+pd=position_dodge(width=0.7)
+theme_report=theme_bw(base_size=10)+
+  theme(strip.placement="outside",
+        strip.text.y.left=element_text(angle=0,face="bold"),
+        strip.background=element_rect(fill="white"),
+        legend.position="bottom",
+        panel.spacing.x=unit(0.8,"lines"))
+point_info=tibble(
+  measure=c("bias","empse","rmse","kept","nctrl_unique","prop_reused"),
+  mcse=c("mcse_bias","mcse_empse","mcse_rmse",NA,NA,NA),
+  name=c("Bias (log RR)","Empirical SE (log RR)","RMSE (log RR)","Treated kept","Unique controls","Share of controls reused"),
+  reference=c(0,NA,NA,1,NA,NA))
+se_info=tibble(
+  measure=c("cover","se_ratio","reject","negative"),
+  mcse=c("mcse_cover","mcse_se_ratio","mcse_reject",NA),
+  name=c("Coverage","Model SE / empirical SE","Rejection rate","Share without SE (negative variance)"),
+  reference=c(0.95,1,NA,0))
+# one dodged position per ratio and variant
+grp=function(d) interaction(d$ratio,d$variant,drop=TRUE)
+```
+
+## Figure A: point estimate, matching and reuse for one scenario
+
+Rows are the methods grouped by family, colours the ratio, shapes the variant (filled: Cox with `cweight`; open: without; cross: without replacement, main study).
+
+```{r}
+plot_profile=function(eff,nt,nc,cp="no cap"){
+  d=metrics %>% filter(effect==eff,ntrt==nt,nctrl==nc,cap==cp)
+  long=bind_rows(lapply(seq_len(nrow(point_info)),function(i){
+    mi=point_info[i,]
+    d %>% transmute(family,label,ratio,variant,measure=mi$name,
+                    est=.data[[mi$measure]],mc=if (is.na(mi$mcse)) 0 else .data[[mi$mcse]])
+  })) %>% mutate(measure=factor(measure,levels=point_info$name),g=interaction(ratio,variant,drop=TRUE))
+  refl=point_info %>% filter(!is.na(reference)) %>% transmute(measure=factor(name,levels=point_info$name),x=reference)
+  ggplot(long,aes(x=est,y=label,colour=ratio,shape=variant,group=g))+
+    geom_vline(data=refl,aes(xintercept=x),linetype=2,colour="grey50")+
+    geom_errorbarh(aes(xmin=est-1.96*mc,xmax=est+1.96*mc),height=0,position=pd,na.rm=TRUE)+
+    geom_point(position=pd,size=1.8,na.rm=TRUE)+
+    facet_grid(family~measure,scales="free",space="free_y",switch="y")+
+    scale_colour_manual(values=ratio_colours,drop=FALSE)+
+    scale_shape_manual(values=variant_shapes)+
+    labs(x=NULL,y=NULL,colour="Ratio",shape="Variant",
+         title=paste0(branch,": ",scenario_label(nt,nc),", true RR ",eff,", ",cp),
+         subtitle=paste0("Points: estimate; bars: 95% Monte Carlo interval (",min(d$n_sim)," repetitions)"))+
+    theme_report
+}
+plot_profile(ref_effect,ref_ntrt,ref_nctrl)
+```
+
+```{r}
+for (eff in levels(metrics$effect)){
+  scen=metrics %>% filter(effect==eff) %>% distinct(ntrt,nctrl)
+  for (i in seq_len(nrow(scen))){
+    ggsave(paste0(out_dir,file_tag("A_profile",eff,scen$ntrt[i],scen$nctrl[i]),".png"),
+           plot_profile(eff,scen$ntrt[i],scen$nctrl[i]),width=16,height=7,dpi=300)
+  }
+}
+```
+
+## Figure V: the variance estimators for one scenario
+
+One panel per SE version; the question is which version gives coverage close to 95% and a model SE close to the empirical SE.
+
+```{r}
+plot_variance=function(meas,eff,nt,nc,cp="no cap"){
+  mi=se_info %>% filter(measure==meas)
+  d=metrics_se %>% filter(effect==eff,ntrt==nt,nctrl==nc,cap==cp) %>%
+    mutate(est=.data[[meas]],mc=if (is.na(mi$mcse)) 0 else .data[[mi$mcse]],g=interaction(ratio,variant,drop=TRUE))
+  g=ggplot(d,aes(x=est,y=label,colour=ratio,shape=variant,group=g))
+  if (!is.na(mi$reference)) g=g+geom_vline(xintercept=mi$reference,linetype=2,colour="grey50")
+  g+geom_errorbarh(aes(xmin=est-1.96*mc,xmax=est+1.96*mc),height=0,position=pd,na.rm=TRUE)+
+    geom_point(position=pd,size=1.8,na.rm=TRUE)+
+    facet_grid(family~se_version,scales="free_y",space="free_y",switch="y")+
+    scale_colour_manual(values=ratio_colours,drop=FALSE)+
+    scale_shape_manual(values=variant_shapes)+
+    labs(x=mi$name,y=NULL,colour="Ratio",shape="Variant",
+         title=paste0(branch,": ",mi$name,", ",scenario_label(nt,nc),", true RR ",eff,", ",cp))+
+    theme_report
+}
+plot_variance("cover",ref_effect,ref_ntrt,ref_nctrl)
+plot_variance("se_ratio",ref_effect,ref_ntrt,ref_nctrl)
+```
+
+```{r}
+for (eff in levels(metrics_se$effect)){
+  scen=metrics_se %>% filter(effect==eff) %>% distinct(ntrt,nctrl)
+  for (i in seq_len(nrow(scen))){
+    for (meas in se_info$measure){
+      ggsave(paste0(out_dir,file_tag("V",meas,eff,scen$ntrt[i],scen$nctrl[i]),".png"),
+             plot_variance(meas,eff,scen$ntrt[i],scen$nctrl[i]),width=14,height=7,dpi=300)
+    }
+  }
+}
+```
+
+## Figure B: one measure across all sample-size scenarios
+
+Point measures from `metrics`, SE measures from `metrics_se` for one SE version (`ref_se`).
+
+```{r}
+plot_measure=function(meas,eff,se_version_shown=ref_se,cp="no cap"){
+  info=bind_rows(point_info,se_info) %>% filter(measure==meas)
+  d=if (meas %in% se_info$measure) metrics_se %>% filter(se_version==se_version_shown) else metrics
+  d=d %>% filter(effect==eff,cap==cp) %>%
+    mutate(est=.data[[meas]],mc=if (is.na(info$mcse)) 0 else .data[[info$mcse]],g=interaction(ratio,variant,drop=TRUE),
+           trt=factor(paste0(ntrt," treated"),levels=paste0(sort(unique(ntrt))," treated")),
+           ctrl=factor(paste0(nctrl," controls"),levels=paste0(sort(unique(nctrl))," controls")))
+  g=ggplot(d,aes(x=est,y=label,colour=ratio,shape=variant,group=g))
+  if (!is.na(info$reference)) g=g+geom_vline(xintercept=info$reference,linetype=2,colour="grey50")
+  g+geom_errorbarh(aes(xmin=est-1.96*mc,xmax=est+1.96*mc),height=0,position=pd,na.rm=TRUE)+
+    geom_point(position=pd,size=1.5,na.rm=TRUE)+
+    facet_grid(family~trt+ctrl,scales="free_y",space="free_y",switch="y")+
+    scale_colour_manual(values=ratio_colours,drop=FALSE)+
+    scale_shape_manual(values=variant_shapes)+
+    labs(x=info$name,y=NULL,colour="Ratio",shape="Variant",
+         title=paste0(branch,": ",info$name," by sample size, true RR ",eff,
+                      if (meas %in% se_info$measure) paste0(", SE: ",se_version_shown) else ""))+
+    theme_report+theme(axis.text.x=element_text(angle=45,hjust=1),text=element_text(size=9))
+}
+plot_measure("rmse",ref_effect)
+plot_measure("cover",ref_effect)
+```
+
+```{r}
+for (eff in levels(metrics$effect)){
+  for (meas in point_info$measure){
+    ggsave(paste0(out_dir,file_tag("B",meas,eff),".png"),plot_measure(meas,eff),width=17,height=7,dpi=300)
+  }
+  for (meas in se_info$measure){
+    for (sv in se_levels){
+      ggsave(paste0(out_dir,file_tag("B",meas,eff,sv),".png"),plot_measure(meas,eff,sv),width=17,height=7,dpi=300)
+    }
+  }
+}
+```
+
+## Figure C: RMSE relative to the best method
+
+1.00 is the lowest RMSE in that scenario, among all methods, ratios and variants (no cap).
+
+```{r}
+plot_heatmap=function(eff,cp="no cap"){
+  scen_levels=metrics %>% distinct(ntrt,nctrl) %>% arrange(ntrt,nctrl) %>% mutate(s=paste0(ntrt,"/",nctrl)) %>% pull(s)
+  metrics %>% filter(effect==eff,cap==cp) %>%
+    group_by(ntrt,nctrl) %>% mutate(rel=rmse/min(rmse,na.rm=TRUE)) %>% ungroup() %>%
+    mutate(row=paste0(family,": ",label," (",ratio,", ",variant,")"),
+           scen=factor(paste0(ntrt,"/",nctrl),levels=scen_levels)) %>%
+    ggplot(aes(x=scen,y=reorder(row,-rel,mean),fill=rel))+
+    geom_tile(colour="white")+
+    geom_text(aes(label=sprintf("%.2f",rel)),size=2.2)+
+    scale_fill_gradient(low="white",high="#d95f02",name="RMSE /\nbest")+
+    labs(x="Treated / controls",y=NULL,title=paste0(branch,": RMSE relative to the best, true RR ",eff))+
+    theme_minimal(base_size=8)
+}
+plot_heatmap(ref_effect)
+```
+
+```{r}
+for (eff in levels(metrics$effect)){
+  ggsave(paste0(out_dir,file_tag("C_heatmap",eff),".png"),plot_heatmap(eff),width=10,height=16,dpi=300)
+}
+```
+
+## Figure D: rejection rate across effect sizes
+
+Type I error at RR 1, power at the others, for one SE version. Needs more than one effect size.
+
+```{r}
+plot_rejection=function(nt,nc,se_version_shown=ref_se,cp="no cap"){
+  metrics_se %>% filter(ntrt==nt,nctrl==nc,se_version==se_version_shown,cap==cp) %>%
+    mutate(g=interaction(ratio,variant,drop=TRUE)) %>%
+    ggplot(aes(x=reject,y=label,colour=ratio,shape=variant,group=g))+
+    geom_vline(aes(xintercept=ifelse(truth==1,0.05,NA_real_)),linetype=2,colour="grey50",na.rm=TRUE)+
+    geom_errorbarh(aes(xmin=reject-1.96*mcse_reject,xmax=reject+1.96*mcse_reject),height=0,position=pd,na.rm=TRUE)+
+    geom_point(position=pd,size=1.8,na.rm=TRUE)+
+    facet_grid(family~effect,scales="free_y",space="free_y",switch="y",
+               labeller=labeller(effect=function(x) paste("true RR",x)))+
+    scale_colour_manual(values=ratio_colours,drop=FALSE)+
+    scale_shape_manual(values=variant_shapes)+
+    labs(x="Rejection rate (type I error at RR 1, power otherwise)",y=NULL,colour="Ratio",shape="Variant",
+         title=paste0(branch,": rejection rate, ",scenario_label(nt,nc),", SE: ",se_version_shown))+
+    theme_report
+}
+if (nlevels(metrics_se$effect)>1) plot_rejection(ref_ntrt,ref_nctrl)
+```
+
+```{r}
+if (nlevels(metrics_se$effect)>1){
+  scen=metrics_se %>% distinct(ntrt,nctrl)
+  for (i in seq_len(nrow(scen))){
+    for (sv in se_levels){
+      ggsave(paste0(out_dir,file_tag("D_rejection",scen$ntrt[i],scen$nctrl[i],sv),".png"),
+             plot_rejection(scen$ntrt[i],scen$nctrl[i],sv),width=12,height=7,dpi=300)
+    }
+  }
+}
+```
+
+## Figure E: covariate balance
+
+Mean absolute SMD before and after matching (the same for both variants with replacement).
+
+```{r}
+plot_balance=function(eff,nt,nc,cp="no cap"){
+  metrics %>% filter(effect==eff,ntrt==nt,nctrl==nc,cap==cp,variant!="with, unweighted") %>%
+    select(family,label,ratio,variant,smd_age_before,smd_age_after,smd_sex_before,smd_sex_after) %>%
+    pivot_longer(starts_with("smd"),names_to=c("covariate","timing"),names_pattern="smd_(age|sex)_(before|after)",values_to="smd") %>%
+    filter(!is.na(smd)) %>%
+    mutate(covariate=ifelse(covariate=="age","Age of onset","Sex"),
+           timing=factor(timing,levels=c("before","after")),
+           replacement=ifelse(variant=="without","without replacement","with replacement")) %>%
+    ggplot(aes(x=smd,y=label,colour=ratio,shape=timing))+
+    geom_vline(xintercept=0.1,linetype=2,colour="grey50")+
+    geom_point(position=pd,size=1.8)+
+    facet_grid(family~covariate+replacement,scales="free_y",space="free_y",switch="y")+
+    scale_colour_manual(values=ratio_colours,drop=FALSE)+
+    scale_shape_manual(values=c(before=1,after=16))+
+    labs(x="Mean absolute SMD",y=NULL,colour="Ratio",shape=NULL,
+         title=paste0(branch,": covariate balance, ",scenario_label(nt,nc)))+
+    theme_report
+}
+plot_balance(ref_effect,ref_ntrt,ref_nctrl)
+```
+
+```{r}
+for (eff in levels(metrics$effect)){
+  scen=metrics %>% filter(effect==eff) %>% distinct(ntrt,nctrl)
+  for (i in seq_len(nrow(scen))){
+    ggsave(paste0(out_dir,file_tag("E_balance",eff,scen$ntrt[i],scen$nctrl[i]),".png"),
+           plot_balance(eff,scen$ntrt[i],scen$nctrl[i]),width=12,height=7,dpi=300)
+  }
+}
+```
+
+## Figure F: distribution of the estimates
+
+```{r}
+plot_distribution=function(eff,nt,nc,cp="no cap"){
+  results %>% filter(effect==eff,ntrt==nt,nctrl==nc,cap==cp,!is.na(est)) %>%
+    left_join(methods,by="method") %>%
+    ggplot(aes(x=est,y=label,fill=ratio))+
+    geom_vline(aes(xintercept=theta),linetype=2,colour="grey50")+
+    geom_boxplot(outlier.size=0.5,position=position_dodge(width=0.8,preserve="single"),width=0.7)+
+    facet_grid(family~variant,scales="free_y",space="free_y",switch="y")+
+    scale_fill_manual(values=ratio_colours,drop=FALSE)+
+    labs(x="Estimate (log RR)",y=NULL,fill="Ratio",
+         title=paste0(branch,": estimates, ",scenario_label(nt,nc),", true RR ",eff))+
+    theme_report
+}
+plot_distribution(ref_effect,ref_ntrt,ref_nctrl)
+```
+
+```{r}
+for (eff in levels(metrics$effect)){
+  scen=metrics %>% filter(effect==eff) %>% distinct(ntrt,nctrl)
+  for (i in seq_len(nrow(scen))){
+    ggsave(paste0(out_dir,file_tag("F_estimates",eff,scen$ntrt[i],scen$nctrl[i]),".png"),
+           plot_distribution(eff,scen$ntrt[i],scen$nctrl[i]),width=13,height=8,dpi=300)
+  }
+}
+```
+
+## Figure G: bias against precision
+
+Dotted circles: equal RMSE (bias² + empirical SE² = RMSE²); lower left is better.
+
+```{r}
+plot_tradeoff=function(eff,nt,nc,cp="no cap"){
+  d=metrics %>% filter(effect==eff,ntrt==nt,nctrl==nc,cap==cp)
+  r_lev=pretty(range(d$rmse,na.rm=TRUE),n=4); r_lev=r_lev[r_lev>0]
+  circles=bind_rows(lapply(r_lev,function(r){
+    a=seq(-pi/2,pi/2,length.out=200); tibble(rmse=r,x=r*cos(a),y=r*sin(a))}))
+  ggplot(d,aes(x=empse,y=bias))+
+    geom_path(data=circles,aes(x=x,y=y,group=rmse),linetype=3,colour="grey60")+
+    geom_hline(yintercept=0,linetype=2,colour="grey50")+
+    geom_point(aes(colour=family,shape=ratio),size=2.5,na.rm=TRUE)+
+    facet_wrap(~variant)+
+    coord_cartesian(xlim=c(0,max(d$empse,na.rm=TRUE)*1.1),ylim=range(c(d$bias,0),na.rm=TRUE)*1.1)+
+    scale_shape_manual(values=c("1:1"=16,"1:2"=17,"1:3"=15,"1:all"=8),drop=FALSE)+
+    labs(x="Empirical SE (log RR)",y="Bias (log RR)",colour="Method",shape="Ratio",
+         title=paste0(branch,": bias against precision, ",scenario_label(nt,nc),", true RR ",eff),
+         subtitle=paste0("Dotted circles: equal RMSE (",paste(r_lev,collapse=", "),")"))+
+    theme_bw(base_size=10)+theme(legend.position="right")
+}
+plot_tradeoff(ref_effect,ref_ntrt,ref_nctrl)
+```
+
+```{r}
+for (eff in levels(metrics$effect)){
+  scen=metrics %>% filter(effect==eff) %>% distinct(ntrt,nctrl)
+  for (i in seq_len(nrow(scen))){
+    ggsave(paste0(out_dir,file_tag("G_tradeoff",eff,scen$ntrt[i],scen$nctrl[i]),".png"),
+           plot_tradeoff(eff,scen$ntrt[i],scen$nctrl[i]),width=13,height=5,dpi=300)
+  }
+}
+```
+
+## Figure H: treated kept against RMSE
+
+```{r}
+plot_kept=function(eff,nt,nc,cp="no cap"){
+  metrics %>% filter(effect==eff,ntrt==nt,nctrl==nc,cap==cp,!is.na(kept)) %>%
+    ggplot(aes(x=kept,y=rmse,colour=family,shape=ratio))+
+    geom_errorbar(aes(ymin=rmse-1.96*mcse_rmse,ymax=rmse+1.96*mcse_rmse),width=0,alpha=0.5,na.rm=TRUE)+
+    geom_point(size=2.5,na.rm=TRUE)+
+    facet_wrap(~variant)+
+    scale_shape_manual(values=c("1:1"=16,"1:2"=17,"1:3"=15,"1:all"=8),drop=FALSE)+
+    labs(x="Treated kept",y="RMSE (log RR)",colour="Method",shape="Ratio",
+         title=paste0(branch,": treated kept against RMSE, ",scenario_label(nt,nc),", true RR ",eff))+
+    theme_bw(base_size=10)
+}
+plot_kept(ref_effect,ref_ntrt,ref_nctrl)
+```
+
+```{r}
+for (eff in levels(metrics$effect)){
+  scen=metrics %>% filter(effect==eff) %>% distinct(ntrt,nctrl)
+  for (i in seq_len(nrow(scen))){
+    ggsave(paste0(out_dir,file_tag("H_kept",eff,scen$ntrt[i],scen$nctrl[i]),".png"),
+           plot_kept(eff,scen$ntrt[i],scen$nctrl[i]),width=13,height=5,dpi=300)
+  }
+}
+```
+
+## Figure R: reuse of controls
+
+How much reuse happens: the most-used control (mean over repetitions) and the share of unique controls used more than once, by sample size (with replacement, no cap).
+
+```{r}
+plot_reuse=function(eff,cp="no cap"){
+  metrics %>% filter(effect==eff,cap==cp,variant=="with, weighted") %>%
+    select(family,label,ratio,ntrt,nctrl,max_uses,prop_reused) %>%
+    pivot_longer(c(max_uses,prop_reused),names_to="measure",values_to="value") %>%
+    mutate(measure=ifelse(measure=="max_uses","Uses of the most-used control","Share of controls reused"),
+           scen=paste0(ntrt,"/",nctrl)) %>%
+    ggplot(aes(x=value,y=label,colour=ratio))+
+    geom_point(position=position_dodge(width=0.6),size=1.6,na.rm=TRUE)+
+    facet_grid(family~measure+scen,scales="free",space="free_y",switch="y")+
+    scale_colour_manual(values=ratio_colours,drop=FALSE)+
+    labs(x=NULL,y=NULL,colour="Ratio",title=paste0(branch,": reuse of controls, true RR ",eff))+
+    theme_report+theme(text=element_text(size=8))
+}
+plot_reuse(ref_effect)
+```
+
+```{r}
+for (eff in levels(metrics$effect)){
+  ggsave(paste0(out_dir,file_tag("R_reuse",eff),".png"),plot_reuse(eff),width=22,height=7,dpi=300)
+}
+```
+
+## Figure J: caps on reuse (full analysis only)
+
+Each line is a method and ratio, from no cap to the tightest cap (Cox with `cweight`).
+
+```{r}
+plot_caps=function(meas,eff,nt,nc,se_version_shown=ref_se){
+  info=bind_rows(point_info,se_info) %>% filter(measure==meas)
+  d=if (meas %in% se_info$measure) metrics_se %>% filter(se_version==se_version_shown) else metrics
+  d %>% filter(effect==eff,ntrt==nt,nctrl==nc,variant=="with, weighted") %>%
+    mutate(est=.data[[meas]]) %>%
+    ggplot(aes(x=cap,y=est,colour=ratio,group=ratio))+
+    {if (!is.na(info$reference)) geom_hline(yintercept=info$reference,linetype=2,colour="grey50")}+
+    geom_line(na.rm=TRUE)+geom_point(na.rm=TRUE)+
+    facet_wrap(~paste0(family,": ",label),nrow=2)+
+    scale_colour_manual(values=ratio_colours,drop=FALSE)+
+    labs(x=NULL,y=info$name,colour="Ratio",
+         title=paste0(branch,": ",info$name," by cap, ",scenario_label(nt,nc),", true RR ",eff))+
+    theme_bw(base_size=9)+theme(axis.text.x=element_text(angle=45,hjust=1),legend.position="bottom")
+}
+if (nlevels(droplevels(metrics$cap))>1){
+  print(plot_caps("rmse",ref_effect,ref_ntrt,ref_nctrl))
+  print(plot_caps("kept",ref_effect,ref_ntrt,ref_nctrl))
+  print(plot_caps("cover",ref_effect,ref_ntrt,ref_nctrl))
+}
+```
+
+```{r}
+if (nlevels(droplevels(metrics$cap))>1){
+  for (eff in levels(metrics$effect)){
+    scen=metrics %>% filter(effect==eff) %>% distinct(ntrt,nctrl)
+    for (i in seq_len(nrow(scen))){
+      for (meas in c("bias","empse","rmse","kept","prop_reused","cover")){
+        ggsave(paste0(out_dir,file_tag("J_caps",meas,eff,scen$ntrt[i],scen$nctrl[i]),".png"),
+               plot_caps(meas,eff,scen$ntrt[i],scen$nctrl[i]),width=12,height=6,dpi=300)
+      }
+    }
+  }
+}
+```
+
+# Failures, partial matches and fallbacks
+
+-   **failed**: no estimate
+-   **partial**: an estimate, but not all treated were kept (caliper, no eligible control)
+-   **ridge**: share of estimates from the ridge-penalised Cox model
+-   **negative**: per SE version, share of estimates without SE (negative variance; failed bootstrap)
+-   **failed_c / boot_failed**: refits that failed inside the delete-one jackknife and the weighted bootstrap (mean per repetition)
+
+```{r}
+problems=metrics %>%
+  group_by(effect,variant,cap,family,label,ratio) %>%
+  summarise(failed=mean(fail),partial=mean(partial),ridge=mean(ridge),warnings=mean(warn),
+            treated_kept=mean(kept),events_treated=mean(events_trt),.groups="drop") %>%
+  left_join(metrics_se %>% group_by(effect,variant,cap,family,label,ratio,se_version) %>%
+              summarise(negative=mean(negative),.groups="drop") %>%
+              pivot_wider(names_from=se_version,values_from=negative,names_prefix="negative, "),
+            by=c("effect","variant","cap","family","label","ratio")) %>%
+  left_join(results %>% left_join(methods,by="method") %>%
+              group_by(effect,variant,cap,family,label,ratio) %>%
+              summarise(failed_c=mean(failed_c,na.rm=TRUE),boot_failed=mean(boot_failed,na.rm=TRUE),.groups="drop"),
+            by=c("effect","variant","cap","family","label","ratio")) %>%
+  mutate(across(where(is.numeric),~round(ifelse(is.nan(.x),NA,.x),3)))
+problems %>% filter(effect==ref_effect,cap=="no cap")
+write_csv(problems,paste0(out_dir,"problems_",folder,".csv"))
+```
+
+```{r}
+# methods and scenarios with any failure, partial match, fallback or warning
+metrics %>% filter(fail>0 | coalesce(partial,0)>0 | coalesce(ridge,0)>0 | warn>0) %>%
+  select(effect,variant,cap,method,ratio,ntrt,nctrl,n_sim,fail,partial,ridge,warn,kept) %>%
+  arrange(desc(fail),desc(ridge))
+```
+
+# knitr
+
+Creates an R version of this file; not run when rendering.
+
+```{r}
+#| eval: false
+knitr::purl(file.path(Sys.getenv("REPL_CODE"),"main_analysis/unanchored/reporting/report.qmd"))
+```

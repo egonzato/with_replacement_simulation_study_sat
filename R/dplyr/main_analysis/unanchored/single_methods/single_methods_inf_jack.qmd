@@ -7,7 +7,7 @@ editor: visual
 # Libraries
 
 ```{r}
-pacman::p_load(readxl,dplyr,tidyverse,optmatch,lpSolve,
+pacman::p_load(readxl,dplyr,tidyverse,optmatch,lpSolve,rlang,
                randomForest,survival,ggsurvfit,survminer,MatchIt,boot)
 ```
 
@@ -135,6 +135,71 @@ for (i in seq_len(n)){
 summary(betas-dfb)
 ## store the influences next to the ids, needed for V1, V2 and V3
 matcheddf$D=D
+```
+
+Get each component
+
+```{r}
+V1 = sum(tapply(matcheddf$D, matcheddf$cluster, sum)^2)
+V2 = sum(tapply(matcheddf$D, matcheddf$id, sum)^2)
+V3 = sum(matcheddf$D^2)
+# variance
+sigma2=V1+V2-V3
+# stderror risk ratio
+se=sqrt(sigma2)
+# confidence interval
+paste0("RR [95% CI]=",round(exp(logrr),2)," [",round(exp(logrr-1.96*se),2),
+       ";",round(exp(logrr+1.96*se),2),"]")
+# scaled version
+K1 = n_distinct(matcheddf$cluster)
+K2 = n_distinct(matcheddf$id)
+K3 = nrow(matcheddf)
+sigma2_b = K1/(K1-1)*V1 + K2/(K2-1)*V2 - K3/(K3-1)*V3
+# confidence interval
+paste0("RR [95% CI]=",round(exp(logrr),2)," [",
+       round(exp(logrr-1.96*sqrt(sigma2_b)),2),
+       ";",round(exp(logrr+1.96*sqrt(sigma2_b)),2),"]")
+```
+
+Use function
+
+```{r}
+res=inf_jack(matcheddf, formula = Surv(time_trial, event) ~ trt + calendar,
+               treatment = trt, weights = cweight, patientid = id, clusterid = cluster)
+res[c("V1", "V2", "V3", "K1", "K2", "K3", "check_dfbeta")]
+```
+
+### Variance with weighted bootstrap
+
+```{r}
+B=10
+logrrs=c()
+set.seed(181299)
+for (b in 1:B){
+  # perturb weights
+  dfi=matcheddf %>% 
+    group_by(id) %>% 
+    mutate(w_pert=cweight*rexp(1)) %>% 
+    ungroup()
+  # re-run model with the perturbed weights
+  # no robust/cluster needed here: only the point estimates are used
+  modeli=coxph(Surv(time_trial,event)~trt+calendar,weights=w_pert,
+               data=dfi,control=ctl)
+  # betai
+  betai=coefficients(modeli)["trt"]
+  # calculate risk ratio, averaging over treated with the perturbed weights
+  rri=risk_ratio(dfi,model=modeli,treatment="trt",
+                 estimand="ATT",landmark=730,weight=w_pert)
+  logrri=log(rri[[1]])
+  # pile up
+  logrrs=c(logrrs,logrri)  
+}
+```
+
+Formula
+
+```{r}
+se=weighted_bootstrap(matcheddf,id=id,B=10,f=Surv(time_trial,event)~trt+calendar)
 ```
 
 # knitr

@@ -46,7 +46,8 @@
 N_REPS=${N_REPS:-2}
 B_REPS=${B_REPS:-10}
 CHUNK_SIZE=${CHUNK_SIZE:-$N_REPS}
-EFFECTS=${EFFECTS:-0.5}
+## unset: 0.5 (the quick test); set but empty (EFFECTS=): all four
+EFFECTS=${EFFECTS-0.5}
 
 ## ---- environment ------------------------------------------------------------------------------
 export REPL_CODE=/home/P095206/with_replacement_simulation_study_sat/R/base

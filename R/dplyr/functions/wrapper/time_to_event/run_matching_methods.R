@@ -1,14 +1,16 @@
 run_matching_methods=function(data=NULL,methods=NULL,ratio=NULL,landmark=730,
-                              replacement=FALSE,weighted=TRUE,maxuse=Inf){
+                              replacement=FALSE,weighted=TRUE,maxuse=Inf,B=0){
   # define quantities 
    message=NA_character_
    # define quantities for ess
    # call functions 
   out=tryCatch({
     withCallingHandlers({
-      ## match
+      ## match (timed: secs_match, the same on every row of this matched dataset)
+      t0=proc.time()[["elapsed"]]
       matched=matching_call(data=data,ratio=ratio,methods=methods,landmark=landmark,
                             replacement=replacement,maxuse=maxuse)
+      secs_match=proc.time()[["elapsed"]]-t0
       ## post-matching summaries, the same for every analysis of this matched dataset
       post=data.frame(method=methods,
                  ratio=ratio,
@@ -24,7 +26,8 @@ run_matching_methods=function(data=NULL,methods=NULL,ratio=NULL,landmark=730,
                  nctrl_event_post=sum(matched$event[matched$trt==0]==1,na.rm=TRUE),
                  ntrt_post=unname(table(matched$trt)[2]),
                  nctrl_post=unname(table(matched$trt)[1]),
-                 nctrl_unique_post=length(unique(matched$id[matched$trt==0])))
+                 nctrl_unique_post=length(unique(matched$id[matched$trt==0])),
+                 secs_match=secs_match)
       ## re-use of controls (with replacement only): uses per control = 1/iweight
       ## max_uses: most-used control; max_usage: the same as a share of the matched sets formed;
       ## prop_reused: share of the unique controls used more than once
@@ -46,11 +49,19 @@ run_matching_methods=function(data=NULL,methods=NULL,ratio=NULL,landmark=730,
         fits=list()
         for (wi in weighted){
           key=if (all_one) "same" else as.character(wi)
-          if (is.null(fits[[key]])) fits[[key]]=analyse_call_replacement(matched,landmark=landmark,weighted=wi)
+          # refit only when needed; a copied fit costs no time (secs_analysis and secs_boot 0)
+          refit=is.null(fits[[key]])
+          if (refit) fits[[key]]=analyse_call_replacement(matched,landmark=landmark,weighted=wi,B=B)
           ana=fits[[key]]
           # one row with the results of the three versions side by side (e.g. se_a, se_b, se_c)
           v=ana$results
-          variance=data.frame(K1=v$K1[1],K2=v$K2[1],K3=v$K3[1],
+          # weighted bootstrap (NA when B=0); the interval uses the same z as the other versions
+          variance=data.frame(B=B,se_boot=ana$se_boot,boot_failed=ana$boot_failed,
+                              lower_boot=exp(log(v$rr[1])-qnorm(0.975)*ana$se_boot),
+                              upper_boot=exp(log(v$rr[1])+qnorm(0.975)*ana$se_boot),
+                              secs_analysis=if (refit) ana$secs_analysis else 0,
+                              secs_boot=if (refit) ana$secs_boot else 0,
+                              K1=v$K1[1],K2=v$K2[1],K3=v$K3[1],
                               failed_c=v$failed[v$version=="c"],
                               check_dfbeta=v$check_dfbeta[1],
                               ridge=v$ridge[1])

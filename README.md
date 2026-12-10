@@ -32,6 +32,29 @@ when few patients are available in the historical control pool some treated part
 
 same as `simulation_study_sat`: development happens in `R/dplyr`; everything is duplicated into a faster base-R version in `R/base` (as in the main study, with `base_helpers.R`), checked to give identical matched datasets. only the three matching functions differ between the two folders; any change in `R/dplyr` must be copied to `R/base`, and the matched datasets compared again.
 
+# running the analysis (laptop and HELIOS)
+
+two folders in `main_analysis/unanchored`, the same in `R/dplyr` and `R/base` (base is faster for matching; results identical):
+- `full_analysis`: main sweep + side study (caps 0.5, 0.25, 0.1 and the weighted bootstrap on every analysis)
+- `main_sweep`: no caps, no bootstrap (what is left if the side study turns out too expensive)
+
+each has `run.R` (laptop and Slurm), `run.slurm` (HELIOS), `combine.R` (job files into one file per effect size) and `estimate_time.R` (prediction from a pilot). without replacement is not rerun: it comes from the main study, on the same samples (same seeds, chunks of 50).
+
+environment variables (laptop: `~/.Renviron`; HELIOS: set in `run.slurm`):
+- `REPL_CODE`: the `R/dplyr` or `R/base` folder of this repository (not `SIM_CODE`, which points to the main study)
+- `SIM_PROJECT`: the project folder with `Data/paper` (populations, as in the main study)
+- `REPL_OUT`: where the results go (a subfolder per analysis: `full`, `full_base`, `main_sweep`, `main_sweep_base`)
+
+laptop pilot, in RStudio (2 repetitions per cell, B = 20, effect 0.5, whole grid):
+```r
+args_override=c("2","20","","0.5")
+source(file.path(Sys.getenv("REPL_CODE"),"main_analysis/unanchored/full_analysis/run.R"))
+args_override=c(file.path(Sys.getenv("REPL_OUT"),"full_base"))   # or "full" for R/dplyr
+source(file.path(Sys.getenv("REPL_CODE"),"main_analysis/unanchored/full_analysis/estimate_time.R"))
+```
+
+HELIOS: the commands (test, pilot, full) are in the header of `run.slurm`. a test task here (30 x 100, B = 10) took about 6 minutes for the full analysis and 1.5 minutes for the main sweep, mostly the jackknife (version c refits).
+
 # methods at a glance
 
 | component | status |
@@ -59,6 +82,7 @@ same as `simulation_study_sat`: development happens in `R/dplyr`; everything is 
 
 ## 1. reproducibility (also in `simulation_study_sat`)
 - [x] same samples as the main study: same grid, `n_reps`, task order and `registerDoRNG(181299)`, `trial_sampler` first draw in each task
+- [x] HPC scripts (`full_analysis`, `main_sweep`) use the main study's HPC seeds (`hpc/run_branch.R`, unanchored survival): same seed per effect, cell and chunk; samples are the same with chunks of 50 (checked on one task)
 - [ ] check on a few tasks that sampled ids match the main study
 - [ ] alternatively, save sampled ids from the main runs
 
@@ -96,12 +120,13 @@ each correction is applied to V1, V2 and V3 separately, before combining; each t
 
 ## 5b. weighted bootstrap with replacement (comparator, may be dropped later)
 why: the naive bootstrap (resample, re-match) is invalid with replacement (Abadie & Imbens 2008); the weighted bootstrap keeps the matching fixed and only perturbs patients' weights (Otsu & Rai 2017, JASA; bias correction caveat in Walsh, Jentsch & Hossain 2021). it is the resampling counterpart of the infinitesimal jackknife; it answers the supervisor's question on bootstrap with weights.
-- [ ] function: B refits; one random weight per patient (`rexp(1)`, mean 1, variance 1) on all of that patient's rows, times `cweight` when weighted; refit cox and recompute log rr with `risk_ratio()` (perturbed weights also in the averaging over treated); se = sd of the B log rr
-- [ ] `tryCatch` per refit: failed fits stored as NA and counted
-- [ ] same model as the main analysis (ridge formula if the main fit fell back to ridge)
+- [x] function (`weighted_bootstrap`): B refits; one random weight per patient (`rexp(1)`, mean 1, variance 1) on all of that patient's rows, times `cweight` when weighted; refit cox and recompute log rr with `risk_ratio()` (perturbed weights also in the averaging over treated); se = sd of the B log rr
+- [x] `tryCatch` per refit: failed fits stored as NA and counted
+- [x] same model as the main analysis (ridge formula if the main fit fell back to ridge)
 - [ ] optional: matched-set level too, weight = patient weight x set weight (Owen's pigeonhole bootstrap, mildly conservative)
-- [ ] choose B (>= 500: monte carlo error of the se about se/sqrt(2B), ~3%) and whether to run it on all scenarios or a subset (B refits per dataset, the most expensive part)
-- [ ] add to `analyse_call_replacement` / results columns (`se_boot`, `boot_failed`), copy to `R/base`
+- [ ] choose B (200 as the main study's bootstrap; monte carlo error of the se about se/sqrt(2B), 5%) and whether to run it on all scenarios: decide from the pilot
+- [x] in `analyse_call_replacement` (`B = 0` skips it); columns `B`, `se_boot`, `boot_failed`, `lower_boot`, `upper_boot`; copied to `R/base`
+- [x] checks: clean session, stale globals, one draw per patient, error without `patientid`, ridge formula, no RNG reset
 - first checks on synthetic data (8 matched datasets, B=200): bootstrap se between version a (9-15% lower) and version c (4-12% higher); se almost unchanged with or without `cweight`, the point estimate moves (log rr by 0.05 at ratio 2-3, 0.10 at ratio Inf)
 
 ## 5c. notes for the supervisor
@@ -128,12 +153,13 @@ reported per control: `usage` = uses / matched sets actually formed (describes t
 - [x] check: one use per control (`maxuse = 1/ntrt`) identical to without replacement at ratio 1 (psm 48 of 48, exact 16 of 16)
 - [x] check: cap never exceeded, also when `maxuse * ntrt` is not whole (30 treated, 0.25: at most 7 uses), psm and exact
 - [x] pass `maxuse` through `matching_call`, `run_matching_methods`, `run_all_matching`; results columns `maxuse`, `max_uses`, `max_usage` (share of matched sets formed), `prop_reused` (share of unique controls used more than once)
-- [ ] decide whether and which cap values go into the analysis (e.g. 0.5, 0.25, 0.1); each value adds a full set of analyses (about 4x the run time with three values plus no cap)
+- [ ] decide whether and which cap values go into the analysis: `full_analysis` runs 0.5, 0.25, 0.1 for the pilot; decide from the pilot (about 4x the run time)
 - [ ] if added: optional speed-up, when a cap does not bind (most-used control without cap within the cap) the matched data are identical to no cap, so the analysis could be copied instead of rerun
 - [ ] paper: define `maxuse` relative to trial participants, report usage relative to matched sets
 
 ## 7. simulation and evaluation
-- [ ] pilot run on a subset of the grid, check timing on the real population (~30 s per task on one core in the container)
+- [x] run scripts for the laptop and HELIOS: `main_analysis/unanchored/full_analysis` (main sweep + caps + bootstrap) and `main_analysis/unanchored/main_sweep`, in `R/dplyr` and `R/base`; `estimate_time.R` predicts the cost of every version from a pilot
+- [ ] pilot on the laptop and on HELIOS (`full_analysis`), predict R = 2000, B = 200; then decide on caps and bootstrap
 - [ ] full run
 - [ ] performance measures: bias, rmse, se/sd ratio, coverage, type I error, treated retained, proportion of re-used controls, controls gained (`nctrl_post`, `nctrl_unique_post`)
 - [ ] optional comparators: full matching, iptw (ATT)

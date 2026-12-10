@@ -495,7 +495,10 @@ plot_balance=function(eff,nt,nc,cp="no cap"){
   metrics %>% filter(effect==eff,ntrt==nt,nctrl==nc,cap==cp,variant!="with, unweighted") %>%
     select(family,label,ratio,variant,smd_age_before,smd_age_after,smd_sex_before,smd_sex_after) %>%
     pivot_longer(starts_with("smd"),names_to=c("covariate","timing"),names_pattern="smd_(age|sex)_(before|after)",values_to="smd") %>%
-    filter(!is.na(smd)) %>%
+    filter(!is.na(smd)) -> d
+  # no SMDs (e.g. not computed): no figure
+  if (nrow(d)==0) return(NULL)
+  d %>%
     mutate(covariate=ifelse(covariate=="age","Age of onset","Sex"),
            timing=factor(timing,levels=c("before","after")),
            replacement=ifelse(variant=="without","without replacement","with replacement")) %>%
@@ -516,8 +519,8 @@ plot_balance(ref_effect,ref_ntrt,ref_nctrl)
 for (eff in levels(metrics$effect)){
   scen=metrics %>% filter(effect==eff) %>% distinct(ntrt,nctrl)
   for (i in seq_len(nrow(scen))){
-    ggsave(paste0(out_dir,file_tag("E_balance",eff,scen$ntrt[i],scen$nctrl[i]),".png"),
-           plot_balance(eff,scen$ntrt[i],scen$nctrl[i]),width=12,height=7,dpi=300)
+    p=plot_balance(eff,scen$ntrt[i],scen$nctrl[i])
+    if (!is.null(p)) ggsave(paste0(out_dir,file_tag("E_balance",eff,scen$ntrt[i],scen$nctrl[i]),".png"),p,width=12,height=7,dpi=300)
   }
 }
 ```

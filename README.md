@@ -59,7 +59,18 @@ report_analysis="full"; report_version="base"; report_run="pilot"
 ```
 it reads the combined files, or the job files directly (pilot), and adds the main study's results without replacement when they are found (`include_main_study`). SE-based measures (model SE, SE ratio, coverage, rejection, share without SE) are given per SE version (a, b, c, weighted bootstrap). figures and tables go to `REPL_OUT/report/<analysis>/<run>/`.
 
-HELIOS: the commands (test, pilot, full) are in the header of `run.slurm`. a test task here (30 x 100, B = 10) took about 6 minutes for the full analysis and 1.5 minutes for the main sweep, mostly the jackknife (version c refits).
+HELIOS: the commands (test, pilot, full) are in the header of `run.slurm`. HELIOS takes at most about 1000 jobs per array, so the full run (1440 jobs) goes in one array per effect, chained so that at most 10 jobs run at once:
+```bash
+cd /home/P095206/sim_project
+S=/home/P095206/with_replacement_simulation_study_sat/R/base/main_analysis/unanchored/main_sweep/run.slurm   # anchored: .../anchored/main_sweep/run.slurm
+OPT="--array=1-360%10 --cpus-per-task=25 --mem=25G --time=01:00:00"
+j1=$(sbatch --parsable $OPT --export=ALL,N_REPS=2000,CHUNK_SIZE=50,EFFECTS=1 $S)
+j2=$(sbatch --parsable $OPT --dependency=afterany:$j1 --export=ALL,N_REPS=2000,CHUNK_SIZE=50,EFFECTS=0.5 $S)
+j3=$(sbatch --parsable $OPT --dependency=afterany:$j2 --export=ALL,N_REPS=2000,CHUNK_SIZE=50,EFFECTS=0.75 $S)
+j4=$(sbatch --parsable $OPT --dependency=afterany:$j3 --export=ALL,N_REPS=2000,CHUNK_SIZE=50,EFFECTS=0.25 $S)
+```
+
+anchored: `main_analysis/anchored/main_sweep` is the same main sweep on the anchored populations (`without duration/time_to_event`, follow-up `timetotal`, no alignment), with the main study's anchored seeds; results in `REPL_OUT/main_sweep_anchored[_base]`; report with `report_timeline="anchored"`. a test task here (30 x 100, B = 10) took about 6 minutes for the full analysis and 1.5 minutes for the main sweep, mostly the jackknife (version c refits).
 
 # methods at a glance
 
@@ -165,7 +176,11 @@ reported per control: `usage` = uses / matched sets actually formed (describes t
 
 ## 7. simulation and evaluation
 - [x] run scripts for the laptop and HELIOS: `main_analysis/unanchored/full_analysis` (main sweep + caps + bootstrap) and `main_analysis/unanchored/main_sweep`, in `R/dplyr` and `R/base`; `estimate_time.R` predicts the cost of every version from a pilot
-- [ ] pilot on the laptop and on HELIOS (`full_analysis`), predict R = 2000, B = 200; then decide on caps and bootstrap
+- [x] pilot on HELIOS (`full_analysis`, effect 0.5): main sweep ~1150 core-hours, + caps ~4250, + bootstrap ~2800, full ~10600 (unanchored only)
+- [x] main sweep, unanchored, R = 2000 (HELIOS, 1440 jobs, no errors)
+- [ ] main sweep, anchored (`main_analysis/anchored/main_sweep`)
+- [ ] main study without replacement at R = 2000 (the files found so far have 100 repetitions)
+- [ ] decide on caps and bootstrap (a subset of scenarios?)
 - [x] report (`reporting/report.qmd`): measures per variant (weighted, unweighted, without replacement from the main study), ratio (incl. 1:all), cap and SE version; tested on a small fake pilot
 - [ ] full run
 - [ ] performance measures: bias, rmse, se/sd ratio, coverage, type I error, treated retained, proportion of re-used controls, controls gained (`nctrl_post`, `nctrl_unique_post`)

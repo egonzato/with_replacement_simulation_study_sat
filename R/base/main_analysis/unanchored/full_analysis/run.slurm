@@ -18,6 +18,8 @@
 ##   full  (R = 2000, B = 200, chunks of 50 as the main study, so the samples are the same:
 ##          4 x 9 x 40 = 1440 jobs): --array=1-1440%10, N_REPS=2000, B_REPS=200, CHUNK_SIZE=50,
 ##          --time from estimate_time.R
+##          HELIOS takes at most ~1000 jobs per array: submit one array per effect (--array=1-360%10, EFFECTS=1, then
+##          0.5, 0.75, 0.25), chained with --dependency=afterany:<previous job id>, as in README.md
 ##
 ##   number of jobs (--array) = n_effects x 9 cells x ceiling(N_REPS / CHUNK_SIZE); %10 = at most 10 at once
 ##   EFFECTS: empty = all four (1, 0.5, 0.75, 0.25); a subset with colons, e.g. EFFECTS=1:0.5

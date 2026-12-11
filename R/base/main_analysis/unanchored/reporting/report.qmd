@@ -5,13 +5,14 @@ format:
     embed-resources: true
     toc: true
 params:
+  timeline: "unanchored"
   analysis: "main_sweep"
   version: "base"
   run: "pilot"
 editor: visual
 ---
 
-Performance of matching with replacement (unanchored, time-to-event), adapted from the main study's `report.qmd`. Performance measures and Monte Carlo standard errors (MCSE) follow Morris, White and Crowther (2019), Table 6, on the log scale of the risk ratio.
+Performance of matching with replacement (time-to-event, unanchored or anchored), adapted from the main study's `report.qmd`. Performance measures and Monte Carlo standard errors (MCSE) follow Morris, White and Crowther (2019), Table 6, on the log scale of the risk ratio.
 
 What is new compared to the main study's report:
 
@@ -32,14 +33,15 @@ suppressPackageStartupMessages({library(dplyr); library(tidyr); library(ggplot2)
 # Settings
 
 ```{r}
-# which analysis: "main_sweep" or "full"; which code version: "base" or "dplyr"
-# (set report_analysis / report_version / report_run in the console before running the chunks, so this file needs no editing)
-# rendering (terminal): quarto render report.qmd -P analysis:main_sweep -P version:base -P run:pilot --output report_main_sweep_pilot.html
+# which timeline: "unanchored" or "anchored"; which analysis: "main_sweep" or "full" (unanchored only); code version: "base" or "dplyr"
+# (set report_timeline / report_analysis / report_version / report_run in the console before running the chunks, so this file needs no editing)
+# rendering (terminal): quarto render report.qmd -P timeline:anchored -P analysis:main_sweep -P version:base -P run:first --output report_anchored.html
+timeline=if (exists("report_timeline")) report_timeline else if (exists("params") && !is.null(params$timeline)) params$timeline else "unanchored"
 analysis_key=if (exists("report_analysis")) report_analysis else if (exists("params")) params$analysis else "main_sweep"
 code_version=if (exists("report_version")) report_version else if (exists("params")) params$version else "base"
 run_label=if (exists("report_run")) report_run else if (exists("params")) params$run else "pilot"
 for (v in c("REPL_OUT","SIM_PROJECT")) if (Sys.getenv(v)=="") stop("set ",v," (~/.Renviron)")
-folder=paste0(analysis_key,if (code_version=="base") "_base" else "")
+folder=paste0(analysis_key,if (timeline=="anchored") "_anchored" else "",if (code_version=="base") "_base" else "")
 all_effects=c("1","0.75","0.5","0.25")
 # results: the combined file per effect size (combine.R); if missing, the job files themselves (e.g. a pilot)
 read_effect=function(e){
@@ -52,7 +54,8 @@ read_effect=function(e){
 }
 # without replacement, from the main study (same samples with the same seeds and chunks of 50); FALSE to leave it out
 include_main_study=TRUE
-main_study_file=function(e) file.path(Sys.getenv("SIM_PROJECT"),"Data/paper/main_analysis/with duration/time_to_event",
+main_study_file=function(e) file.path(Sys.getenv("SIM_PROJECT"),"Data/paper/main_analysis",
+                                      if (timeline=="anchored") "without duration/time_to_event" else "with duration/time_to_event",
                                       paste0("results_rr_",e,"_hpc.rds"))
 # reference scenario shown in this document (all scenarios are saved in out_dir)
 ref_effect="0.5"; ref_ntrt=30; ref_nctrl=100
@@ -61,7 +64,7 @@ ref_se="jackknife (c)"
 # folder where all figures and tables are saved
 out_dir=paste0(file.path(Sys.getenv("REPL_OUT"),"report",folder,run_label),"/")
 dir.create(out_dir,recursive=TRUE,showWarnings=FALSE)
-branch=paste0("With replacement (",gsub("_"," ",analysis_key),")")
+branch=paste0("With replacement, ",timeline," (",gsub("_"," ",analysis_key),")")
 scenario_label=function(ntrt,nctrl) paste0(ntrt," treated, ",nctrl," controls")
 file_tag=function(...) gsub("[^A-Za-z0-9.]+","_",paste(folder,...,sep="_"))
 ```
@@ -101,7 +104,7 @@ results=bind_rows(
          result=ifelse(is.finite(result),result,NA_real_),
          est=log(result),theta=log(truth),null=0)
 # columns that only some results have
-for (v in c("class","ntrt_event_post","nctrl_event_post","events_trt_2y","ntrt_post","smdageb","smdagea","smdsexb","smdsexa",
+for (v in c("class","ntrt_event_post","nctrl_event_post","events_trt_2y","events_ctrl_2y","ntrt_post","smdageb","smdagea","smdsexb","smdsexa",
             "message","se_a","se_b","se_c","se_boot","se_log","B","boot_failed","failed_c","max_uses","prop_reused",
             "nctrl_unique_post","nctrl_post")){
   if (!v %in% names(results)) results[[v]]=NA
@@ -142,6 +145,8 @@ simulated=results %>%
             smd_age=mean(abs(smdageb),na.rm=TRUE),
             smd_sex=mean(abs(smdsexb),na.rm=TRUE),
             events_trt_2y=mean(as.numeric(events_trt_2y),na.rm=TRUE),
+            # controls: anchored only (unanchored: time zero depends on the alignment)
+            events_ctrl_2y=mean(as.numeric(events_ctrl_2y),na.rm=TRUE),
             .groups="drop") %>%
   mutate(across(where(is.numeric),~ifelse(is.nan(.x),NA_real_,.x)))
 simulated
@@ -722,4 +727,5 @@ Creates an R version of this file; not run when rendering.
 ```{r}
 #| eval: false
 knitr::purl(file.path(Sys.getenv("REPL_CODE"),"main_analysis/unanchored/reporting/report.qmd"))
+# the same file reports the anchored results (report_timeline="anchored")
 ```

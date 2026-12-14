@@ -74,6 +74,8 @@ anchored: `main_analysis/anchored/main_sweep` is the same main sweep on the anch
 
 # methods at a glance
 
+the maths of the variance estimator (versions a, b, c and the weighted bootstrap) is in [`docs/variance_estimator.md`](docs/variance_estimator.md).
+
 | component | status |
 |---|---|
 | matching without replacement, ratio 1-3 (all methods) | done (main study code) |

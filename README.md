@@ -26,7 +26,8 @@ when few patients are available in the historical control pool some treated part
 - direct comparison with matching without replacement (bias due to dropped treated patients)
 - variance: infinitesimal jackknife + two-way clustering for an estimator without closed-form variance
 - matching variants: 1:k, all eligible controls, cap on control re-use, weights
-- time alignment (unanchored case), if included
+- time alignment: anchored and unanchored timelines (main sweep run for both)
+- first findings (main sweep, R = 2000): replacement roughly halves the bias when the eligibility criteria leave few comparable controls (unanchored, duration filter) and adds variance without reducing bias when matching without replacement already keeps most treated (anchored); at this sample size the Austin & Cafri estimator (version b) is about unbiased (median se/sd 0.99), not conservative as in their larger samples
 
 # repository layout
 
@@ -81,35 +82,39 @@ the maths of the variance estimator (versions a, b, c and the weighted bootstrap
 | matching without replacement, ratio 1-3 (all methods) | done (main study code) |
 | matching with replacement, ratio 1-3 (greedy methods) | done |
 | matching with replacement, 1 to all available (`ratio = Inf`, caliper methods: exact, psm_p 0.1 / 0.05) | done |
-| cap on control re-use (`maxuse`) | implemented (exact, psm, wrappers); not in the analysis script yet |
+| cap on control re-use (`maxuse`) | implemented; in `full_analysis` (pilot only) |
 | cox model with and without `cweight` (same matched data) | done |
 | ridge cox fallback (decided once on full data, used in all refits) | done |
 | variance a: infinitesimal jackknife, `V1 + V2 - V3` | done |
 | variance b: degrees-of-freedom correction `K/(K-1)` | done |
 | variance c: delete-one-group jackknife | done |
-| analysis script `analysis_replacement_rr_0.5.qmd` | done, tested on synthetic data |
+| run scripts (`main_sweep`, `full_analysis`) and report (`reporting/report.qmd`) | done |
 | t-distribution for ci | to decide |
 | comparators: V1 only, naive model-based, bootstrap without replacement | to do |
-| weighted bootstrap with replacement (matching held fixed) | to do (Elia drafting); may be dropped later |
+| weighted bootstrap with replacement (matching held fixed) | done; in `full_analysis` (pilot only); targets V2 only, see `docs/variance_estimator.md` |
 | base-R version (`R/base`) | done; identical matched datasets to `R/dplyr`, matching about 4x faster |
-| full run | not started |
+| main sweep, R = 2000 | done, unanchored and anchored |
+| full run (caps, bootstrap) | not started |
 
 # to do
 
 ## 0. carried over
-- [ ] write shuffling function (both for RR and HR)
+- [ ] write shuffling function (both for RR and HR) (Elia): greedy matching without replacement depends on the order of trial participants; shuffle the order and see how results change. matching with replacement and no cap is order-free (each treated picks its nearest control whatever the others did, apart from ties), which is one more argument for it; a cap brings the order dependence back
+- [ ] implement shuffling in the main study only after discussing it with the supervisor
 
 ## 1. reproducibility (also in `simulation_study_sat`)
 - [x] same samples as the main study: same grid, `n_reps`, task order and `registerDoRNG(181299)`, `trial_sampler` first draw in each task
 - [x] HPC scripts (`full_analysis`, `main_sweep`) use the main study's HPC seeds (`hpc/run_branch.R`, unanchored survival): same seed per effect, cell and chunk; samples are the same with chunks of 50 (checked on one task)
-- [ ] check on a few tasks that sampled ids match the main study
-- [ ] alternatively, save sampled ids from the main runs
+- [x] check that samples match the main study (one task: same seed gives the same treated events, another seed does not)
 
 ## 2. bias check
-- [ ] run with vs without replacement on the same samples
-- [ ] compare against the true rr in all treated
-- [ ] report bias, rmse, number of treated retained
-- [ ] reuse point estimates and bootstrap ses of the main study (only if produced with the current code version)
+- [x] run with vs without replacement on the same samples (without from the main study's results, in the report)
+- [x] compare against the true rr in all treated
+- [x] report bias, rmse, number of treated retained
+- [x] reuse point estimates and bootstrap ses of the main study (report, `include_main_study`)
+- [ ] repeat with the main study at R = 2000 (the current files are 100-repetition pilots); main study runs over christmas (up to a month, because of the bootstrap)
+- [ ] explain the negative bias in the unanchored setting (with and without replacement, median bias negative too, so not skewness; absent anchored). first check: are the dropped treated patients systematically different (duration, calendar time)?
+- [ ] warnings up to 10% at rr 0.25 with replacement, 0 without: real difference or recorded differently in the main study?
 - [x] sync matching functions with the main study (`simulation_study_sat` 8705a28, `R/dplyr`): exact and psm taken over (logit ps for glm, descending-ps order, optimal branches), weights block kept from this repo; duration matching kept from this repo (main study's with-replacement branch is broken); without replacement the matched datasets are identical to the main study's
 
 ## 3. weights
@@ -130,7 +135,10 @@ each correction is applied to V1, V2 and V3 separately, before combining; each t
 - [x] version b: degrees of freedom, Vk * Kk/(Kk-1), Kk = number of clusters at level k
 - [x] version c: delete-one-cluster jackknife at each level (`theta_minus`), approximates the leverage-based corrections (1/(1-h_i)) of Williamson et al.
 - [x] negative totals: flagged (`negative_*`), se set to NA
-- [ ] decide fallback for negative totals (e.g. V1), report how often it happens
+- [x] report how often negative totals happen: versions a and b 0% anchored, 0.55% unanchored; a and b cannot be negative anchored (copies of a control are identical rows), see `docs/variance_estimator.md`
+- [ ] decide fallback for negative totals (e.g. V1)
+- [ ] version c: unstable (median se/sd 1.19 anchored, 2.84 unanchored; Inf at 20/50, caliper 0.05, 1:1, leverage near 1); keep as a diagnostic or drop
+- [ ] optional: K/(K-p) and CR1 versions, computable afterwards from the stored V1-V3, K1-K3 (deferred)
 - [ ] t-distribution vs normal for ci and p-values (df: number of matched sets - 1?, to be decided)
 
 ## 5. bridge with the main study
@@ -142,7 +150,7 @@ why: the naive bootstrap (resample, re-match) is invalid with replacement (Abadi
 - [x] function (`weighted_bootstrap`): B refits; one random weight per patient (`rexp(1)`, mean 1, variance 1) on all of that patient's rows, times `cweight` when weighted; refit cox and recompute log rr with `risk_ratio()` (perturbed weights also in the averaging over treated); se = sd of the B log rr
 - [x] `tryCatch` per refit: failed fits stored as NA and counted
 - [x] same model as the main analysis (ridge formula if the main fit fell back to ridge)
-- [ ] optional: matched-set level too, weight = patient weight x set weight (Owen's pigeonhole bootstrap, mildly conservative)
+- [ ] optional: matched-set level too, weight = patient weight x set weight (Owen's pigeonhole bootstrap, mildly conservative). now more relevant: with one weight per patient the bootstrap targets V2 only, missing the within-set term V1 - V3 (usually negative), so it tends to be conservative; decide before running it at scale
 - [ ] choose B (200 as the main study's bootstrap; monte carlo error of the se about se/sqrt(2B), 5%) and whether to run it on all scenarios: decide from the pilot
 - [x] in `analyse_call_replacement` (`B = 0` skips it); columns `B`, `se_boot`, `boot_failed`, `lower_boot`, `upper_boot`; copied to `R/base`
 - [x] checks: clean session, stale globals, one draw per patient, error without `patientid`, ridge formula, no RNG reset
@@ -180,12 +188,12 @@ reported per control: `usage` = uses / matched sets actually formed (describes t
 - [x] run scripts for the laptop and HELIOS: `main_analysis/unanchored/full_analysis` (main sweep + caps + bootstrap) and `main_analysis/unanchored/main_sweep`, in `R/dplyr` and `R/base`; `estimate_time.R` predicts the cost of every version from a pilot
 - [x] pilot on HELIOS (`full_analysis`, effect 0.5): main sweep ~1150 core-hours, + caps ~4250, + bootstrap ~2800, full ~10600 (unanchored only)
 - [x] main sweep, unanchored, R = 2000 (HELIOS, 1440 jobs, no errors)
-- [ ] main sweep, anchored (`main_analysis/anchored/main_sweep`)
-- [ ] main study without replacement at R = 2000 (the files found so far have 100 repetitions)
+- [x] main sweep, anchored, R = 2000 (`main_analysis/anchored/main_sweep`)
+- [ ] main study without replacement at R = 2000, both timelines (over christmas; the files found so far have 100 repetitions)
 - [ ] decide on caps and bootstrap (a subset of scenarios?)
 - [x] report (`reporting/report.qmd`): measures per variant (weighted, unweighted, without replacement from the main study), ratio (incl. 1:all), cap and SE version; tested on a small fake pilot
 - [ ] full run
-- [ ] performance measures: bias, rmse, se/sd ratio, coverage, type I error, treated retained, proportion of re-used controls, controls gained (`nctrl_post`, `nctrl_unique_post`)
+- [x] performance measures in the report: bias, rmse, se/sd ratio, coverage, type I error, treated retained, proportion of re-used controls, controls used (rows and unique)
 - [ ] optional comparators: full matching, iptw (ATT)
 
 ## 8. paper
@@ -193,3 +201,5 @@ reported per control: `usage` = uses / matched sets actually formed (describes t
 - [ ] motivating example: CLN2 (6 of 23 treated unmatched)
 - [ ] literature: Li, Schaubel & He (2014), Wang et al. (2024), Bodory et al. (2020), Austin & Cafri (2020)
 - [ ] methods note: with `ratio = Inf` the methods differ only in how eligibility is defined
+- [ ] second paper: cite the main study for the dgm and methods; new parts are replacement, the variance estimator and the anchored/unanchored contrast
+- [ ] message: replacement is an alternative when the eligibility criteria leave few comparable controls; the number of confounders stays low (matching on more variables is not feasible with these sample sizes), so more covariates is a discussion point only (Abadie & Imbens 2006)

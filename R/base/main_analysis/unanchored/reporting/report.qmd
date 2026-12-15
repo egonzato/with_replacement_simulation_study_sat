@@ -18,7 +18,7 @@ What is new compared to the main study's report:
 
 -   **variant**: each matched dataset is analysed with and without `cweight` (`with, weighted` and `with, unweighted`); when the main study's results are available, matching without replacement on the same samples is added as `without`
 -   **ratio** `1:all`: all controls within the caliper (caliper methods only)
--   **SE version**: every estimate has several standard errors, so the SE-based measures (model SE, SE ratio, coverage, rejection) are given per version: infinitesimal jackknife (a), with degrees-of-freedom correction (b), delete-one jackknife (c), weighted bootstrap (full analysis only), and the main study's bootstrap for `without`
+-   **SE version**: every estimate has several standard errors, so the SE-based measures (model SE, SE ratio, coverage, rejection) are given per version: infinitesimal jackknife (a), with degrees-of-freedom correction (b), delete-one jackknife (c), weighted bootstrap and non-parametric bootstrap (full analysis only), and the main study's bootstrap for `without`
 -   **cap** (full analysis only): maximum reuse of a control, as a share of the treated
 -   **reuse**: how often controls are used more than once
 
@@ -105,7 +105,7 @@ results=bind_rows(
          est=log(result),theta=log(truth),null=0)
 # columns that only some results have
 for (v in c("class","ntrt_event_post","nctrl_event_post","events_trt_2y","events_ctrl_2y","ntrt_post","smdageb","smdagea","smdsexb","smdsexa",
-            "message","se_a","se_b","se_c","se_boot","se_log","B","boot_failed","failed_c","max_uses","prop_reused",
+            "message","se_a","se_b","se_c","se_boot","se_npboot","se_log","B","boot_failed","npboot_failed","failed_c","max_uses","prop_reused",
             "nctrl_unique_post","nctrl_post")){
   if (!v %in% names(results)) results[[v]]=NA
 }
@@ -119,14 +119,16 @@ One row per estimate and SE version: the SE-based measures are computed on this 
 ```{r}
 with_rows=results %>% filter(variant!="without")
 has_boot=any(!is.na(with_rows$se_boot))
+has_npboot=any(!is.na(with_rows$se_npboot))
 results_se=bind_rows(
   with_rows %>% mutate(se_version="IJ (a)",se_est=se_a),
   with_rows %>% mutate(se_version="IJ, df-corrected (b)",se_est=se_b),
   with_rows %>% mutate(se_version="jackknife (c)",se_est=se_c),
   if (has_boot) with_rows %>% filter(!is.na(B),B>0) %>% mutate(se_version="weighted bootstrap",se_est=se_boot),
+  if (has_npboot) with_rows %>% filter(!is.na(B),B>0) %>% mutate(se_version="non-parametric bootstrap",se_est=se_npboot),
   results %>% filter(variant=="without") %>% mutate(se_version="bootstrap (main study)",se_est=se_log)
 )
-se_levels=intersect(c("IJ (a)","IJ, df-corrected (b)","jackknife (c)","weighted bootstrap","bootstrap (main study)"),
+se_levels=intersect(c("IJ (a)","IJ, df-corrected (b)","jackknife (c)","weighted bootstrap","non-parametric bootstrap","bootstrap (main study)"),
                     unique(results_se$se_version))
 results_se=results_se %>% mutate(se_version=factor(se_version,levels=se_levels))
 if (!ref_se %in% se_levels) ref_se=se_levels[1]
@@ -693,7 +695,7 @@ if (nlevels(droplevels(metrics$cap))>1){
 -   **partial**: an estimate, but not all treated were kept (caliper, no eligible control)
 -   **ridge**: share of estimates from the ridge-penalised Cox model
 -   **negative**: per SE version, share of estimates without SE (negative variance; failed bootstrap)
--   **failed_c / boot_failed**: refits that failed inside the delete-one jackknife and the weighted bootstrap (mean per repetition)
+-   **failed_c / boot_failed / npboot_failed**: refits that failed inside the delete-one jackknife, the weighted bootstrap and the non-parametric bootstrap (mean per repetition)
 
 ```{r}
 problems=metrics %>%
@@ -706,7 +708,8 @@ problems=metrics %>%
             by=c("effect","variant","cap","family","label","ratio")) %>%
   left_join(results %>% left_join(methods,by="method") %>%
               group_by(effect,variant,cap,family,label,ratio) %>%
-              summarise(failed_c=mean(failed_c,na.rm=TRUE),boot_failed=mean(boot_failed,na.rm=TRUE),.groups="drop"),
+              summarise(failed_c=mean(failed_c,na.rm=TRUE),boot_failed=mean(boot_failed,na.rm=TRUE),
+                        npboot_failed=mean(npboot_failed,na.rm=TRUE),.groups="drop"),
             by=c("effect","variant","cap","family","label","ratio")) %>%
   mutate(across(where(is.numeric),~round(ifelse(is.nan(.x),NA,.x),3)))
 problems %>% filter(effect==ref_effect,cap=="no cap")

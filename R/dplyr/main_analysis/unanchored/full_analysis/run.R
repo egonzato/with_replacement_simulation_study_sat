@@ -1,12 +1,15 @@
 ## =============================================================================================
-## Matching with replacement, FULL ANALYSIS: main sweep + side study (caps on reuse, weighted bootstrap)
+## Matching with replacement, FULL ANALYSIS: main sweep + weighted and non-parametric bootstrap
 ## Works on the laptop (RStudio or Rscript) and on HELIOS (Slurm job array, run.slurm)
 ##
 ##   main sweep : greedy methods x ratio 1, 2, 3, all available x cox with and without cweight,
 ##                variance versions a, b, c (no cap)
-##   side study : the same with caps on reuse (maxuse) and the weighted bootstrap (B) on every analysis
-##   every row has secs_match, secs_analysis and secs_boot, so estimate_time.R can predict the cost
-##   of the full run and of every reduced version (main sweep only, without caps, without bootstrap)
+##   bootstraps : on every analysis, B samples each:
+##                weighted bootstrap (matching held fixed, one exp(1) weight per patient)
+##                non-parametric bootstrap as in the main study (resample, re-match with replacement, refit)
+##   no caps on reuse (decision december 2026; maxuse stays Inf)
+##   every row has secs_match, secs_analysis, secs_boot and secs_npboot, so estimate_time.R can predict
+##   the cost of the full run and of every reduced version (main sweep only, one bootstrap only)
 ##
 ## Same samples as the main study (unanchored survival, hpc/run_branch.R): same population files,
 ## seed, effect order, grid and job seeds. A sample is the same when effect, cell, chunk and repetition
@@ -21,7 +24,7 @@
 ## Usage
 ##   Rscript run.R <n_reps> <b_reps> [chunk_size] [effects]
 ##     n_reps     : repetitions per sample-size cell (full run: 2000)
-##     b_reps     : weighted bootstrap perturbations per analysis (full run: 200; 0 = no bootstrap)
+##     b_reps     : bootstrap samples per analysis, the same B for both bootstraps (full run: 200; 0 = no bootstrap)
 ##     chunk_size : repetitions per array job (default n_reps; 50 to match the main study's samples)
 ##     effects    : subset with commas or colons, e.g. "0.5" or "1:0.5" (default: all four, priority order)
 ##   RStudio: args_override=c("2","20"); source(file.path(Sys.getenv("REPL_CODE"),"main_analysis/unanchored/full_analysis/run.R"))
@@ -62,8 +65,8 @@ matching_methods=c("exact_greedy",
                    "psm_m_greedy_noc","psm_m_greedy_caliper_01","psm_m_greedy_caliper_005")
 # cox model with and without cweight, on the same matched data
 weighted=c(TRUE,FALSE)
-# caps on reuse: share of all treated patients a control can be matched to (Inf = no cap = main sweep)
-maxuse=c(Inf,0.5,0.25,0.1)
+# no cap on reuse (decision december 2026); the column maxuse is kept for compatibility
+maxuse=Inf
 
 ## effect sizes to run: given subset (in the order given) or all, priority order
 effects=if (length(args)>=4 && args[4]!="") strsplit(args[4],"[,:]")[[1]] else priority
@@ -106,8 +109,8 @@ options(future.globals.maxSize=4*1024^3)
 registerDoFuture()
 if (.Platform$OS.type=="unix" && Sys.getenv("RSTUDIO")!="1") plan(multicore,workers=workers) else plan(multisession,workers=workers)
 mode=if (inherits(plan(),"multicore")) "multicore" else if (inherits(plan(),"multisession")) "multisession" else class(plan())[1]
-cat(sprintf("%s%s | effects %s | repetitions per cell %d | bootstrap %d | caps %s | chunk size %d | workers %d (%s)\n",
-            analysis,version,paste(effects,collapse=","),n_reps,b_reps,paste(maxuse,collapse=","),chunk_size,workers,mode))
+cat(sprintf("%s%s | effects %s | repetitions per cell %d | bootstrap %d (weighted and non-parametric) | chunk size %d | workers %d (%s)\n",
+            analysis,version,paste(effects,collapse=","),n_reps,b_reps,chunk_size,workers,mode))
 
 ## ---- one repetition ---------------------------------------------------------------------------------
 one_rep=function(trt_pop,untrt_pop,ntrti,nctrli){
@@ -115,16 +118,29 @@ one_rep=function(trt_pop,untrt_pop,ntrti,nctrli){
   dftrial=trial_sampler(trtsubpop=trt_pop,ctrlsubpop=untrt_pop,ntrt=ntrti,nctrl=nctrli)
   # ratios as in the main study, plus Inf (1 to all available controls)
   available=c(ratio[ntrti*ratio<=nctrli],Inf)
+  # one row per analysis: method and ratio
+  # all available controls: caliper methods only, and psm_m equals psm_p there
+  design=bind_rows(lapply(available,function(r){
+    data.frame(method=if (is.infinite(r)) matching_methods[!grepl("_noc|psm_m",matching_methods)] else matching_methods,
+               ratio=r)
+  }))
+  # point estimates, variance versions a, b, c and the weighted bootstrap
   rows=list()
-  for (cap in maxuse){
-    for (r in available){
-      # all available controls: caliper methods only, and psm_m equals psm_p there
-      methodsi=if (is.infinite(r)) matching_methods[!grepl("_noc|psm_m",matching_methods)] else matching_methods
-      rows[[length(rows)+1]]=run_all_matching(data=dftrial,ratio=r,methods=methodsi,landmark=730,
-                                              replacement=TRUE,weighted=weighted,maxuse=cap,B=b_reps)
-    }
+  for (r in available){
+    rows[[length(rows)+1]]=run_all_matching(data=dftrial,ratio=r,methods=design$method[design$ratio==r],landmark=730,
+                                            replacement=TRUE,weighted=weighted,maxuse=maxuse,B=b_reps)
   }
-  bind_rows(rows) %>%
+  out=bind_rows(rows)
+  # non-parametric bootstrap (B samples shared by all analyses); the interval uses the same z as the other versions
+  if (b_reps>0) {
+    npboot=nonparametric_bootstrap(data=dftrial,design=design,ntrt=ntrti,nctrl=nctrli,B=b_reps,
+                                   weighted=weighted,landmark=730)
+    out=out %>%
+      left_join(npboot,by=c("method","ratio","weighted")) %>%
+      mutate(lower_npboot=exp(log(result)-qnorm(0.975)*se_npboot),
+             upper_npboot=exp(log(result)+qnorm(0.975)*se_npboot))
+  }
+  out %>%
     mutate(event_before=sum(dftrial$event==1),
            events_trt_2y=sum(dftrial$trt==1 & dftrial$time<=730),
            smdageb=smd(dftrial$ageonset,dftrial$trt)$estimate,

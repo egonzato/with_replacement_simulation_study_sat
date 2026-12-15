@@ -1,16 +1,17 @@
 ## =============================================================================================
 ## Predict the cost of the full run from a pilot (laptop or HELIOS)
 ##
-## Every row of the pilot has secs_match, secs_analysis (point estimate + jackknife a, b, c) and
-## secs_boot (weighted bootstrap); every repetition has its total time (secs). The rest of a
-## repetition (sampling, bookkeeping) is counted as overhead and added to every version.
-## The bootstrap time grows linearly with B, so it is rescaled from the pilot's B to the target B.
+## Every row of the pilot has secs_match, secs_analysis (point estimate + jackknife a, b, c),
+## secs_boot (weighted bootstrap) and secs_npboot (non-parametric bootstrap); every repetition has
+## its total time (secs). The rest of a repetition (sampling, bookkeeping) is counted as overhead and
+## added to every version. The bootstrap times grow linearly with B, so they are rescaled from the
+## pilot's B to the target B.
 ##
-## Versions predicted (so that we can drop the caps or the bootstrap if they are too expensive):
-##   main sweep        : no cap, no bootstrap
-##   + caps            : all caps, no bootstrap
-##   + bootstrap       : no cap, bootstrap
-##   full              : all caps, bootstrap
+## Versions predicted (no caps: decision december 2026; capped rows of older pilots are left out):
+##   main sweep        : no bootstrap
+##   + weighted        : weighted bootstrap only
+##   + non-parametric  : non-parametric bootstrap only
+##   full              : both bootstraps
 ##
 ## Usage: Rscript estimate_time.R <pilot folder> [n_reps=2000] [B=200] [cpus per job=16] [jobs at once=10] [chunk size=50]
 ##   <pilot folder>: the folder with the job files (results_rr_*.rds), e.g. $REPL_OUT/full
@@ -32,21 +33,26 @@ if (length(B_pilot)!=1) stop("the pilot files mix different B: ",paste(B_pilot,c
 boot_scale=if (B_pilot>0) B_target/B_pilot else NA_real_
 # secs_match is repeated on the rows of the same matched dataset (one per value of weighted): count it once
 w1=pilot$weighted[1]
+# pilots without the non-parametric bootstrap have no secs_npboot
+if (!"secs_npboot" %in% names(pilot)) pilot$secs_npboot=NA_real_
+has_np=any(!is.na(pilot$secs_npboot))
 per_rep=pilot %>%
-  mutate(match=ifelse(weighted==w1,secs_match,0),capped=!is.infinite(maxuse)) %>%
+  mutate(match=ifelse(weighted==w1,secs_match,0),capped=!is.infinite(maxuse),
+         used=rowSums(cbind(match,secs_analysis,secs_boot,secs_npboot),na.rm=TRUE)) %>%
   group_by(effect,ntrt,nctrl,sim) %>%
   summarise(secs=secs[1],
-            m0=sum(match[!capped],na.rm=TRUE),a0=sum(secs_analysis[!capped],na.rm=TRUE),b0=sum(secs_boot[!capped],na.rm=TRUE),
-            m1=sum(match[capped],na.rm=TRUE),  a1=sum(secs_analysis[capped],na.rm=TRUE),  b1=sum(secs_boot[capped],na.rm=TRUE),
+            # overhead: whatever the rows do not account for (capped rows of older pilots included)
+            overhead=pmax(secs-sum(used),0),
+            m=sum(match[!capped],na.rm=TRUE),a=sum(secs_analysis[!capped],na.rm=TRUE),
+            b=sum(secs_boot[!capped],na.rm=TRUE),np=sum(secs_npboot[!capped],na.rm=TRUE),
             .groups="drop") %>%
-  mutate(overhead=pmax(secs-(m0+a0+b0+m1+a1+b1),0),
-         `main sweep` =overhead+m0+a0,
-         `+ caps`     =overhead+m0+a0+m1+a1,
-         `+ bootstrap`=overhead+m0+a0+b0*boot_scale,
-         full         =overhead+m0+a0+m1+a1+(b0+b1)*boot_scale)
-versions=c("main sweep","+ caps","+ bootstrap","full")
-if (!any(!is.infinite(pilot$maxuse))) versions=setdiff(versions,c("+ caps","full"))
-if (B_pilot==0) versions=setdiff(versions,c("+ bootstrap","full"))
+  mutate(`main sweep`      =overhead+m+a,
+         `+ weighted`      =overhead+m+a+b*boot_scale,
+         `+ non-parametric`=overhead+m+a+np*boot_scale,
+         full              =overhead+m+a+(b+np)*boot_scale)
+versions=c("main sweep","+ weighted","+ non-parametric","full")
+if (!has_np) versions=setdiff(versions,c("+ non-parametric","full"))
+if (B_pilot==0) versions="main sweep"
 
 # mean seconds per repetition, by effect and cell
 cell_means=per_rep %>% group_by(effect,ntrt,nctrl) %>% summarise(reps=n(),across(all_of(versions),mean),.groups="drop")

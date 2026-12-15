@@ -48,7 +48,7 @@ same as `simulation_study_sat`: development happens in `R/dplyr`; everything is 
 # running the analysis (laptop and HELIOS)
 
 two folders in `main_analysis/unanchored`, the same in `R/dplyr` and `R/base` (base is faster for matching; results identical):
-- `full_analysis`: main sweep + side study (caps 0.5, 0.25, 0.1 and the weighted bootstrap on every analysis)
+- `full_analysis`: main sweep + weighted and non-parametric bootstrap on every analysis (same B for both; no caps since december 2026)
 - `main_sweep`: no caps, no bootstrap (what is left if the side study turns out too expensive)
 
 each has `run.R` (laptop and Slurm), `run.slurm` (HELIOS), `combine.R` (job files into one file per effect size) and `estimate_time.R` (prediction from a pilot). without replacement is not rerun: it comes from the main study, on the same samples (same seeds, chunks of 50).
@@ -103,7 +103,8 @@ the maths of the variance estimator (versions a, b, c and the weighted bootstrap
 | run scripts (`main_sweep`, `full_analysis`) and report (`reporting/report.qmd`) | done |
 | t-distribution for ci | to decide |
 | comparators: V1 only, naive model-based, bootstrap without replacement | to do |
-| weighted bootstrap with replacement (matching held fixed) | done; in `full_analysis` (pilot only); targets V2 only, see `docs/variance_estimator.md` |
+| weighted bootstrap with replacement (matching held fixed) | done; in `full_analysis`; targets V2 only, see `docs/variance_estimator.md` |
+| non-parametric bootstrap with replacement (resample, re-match, refit) | done; in `full_analysis`; pilot pending |
 | base-R version (`R/base`) | done; identical matched datasets to `R/dplyr`, matching about 4x faster |
 | main sweep, R = 2000 | done, unanchored and anchored |
 | full run (bootstraps, shuffling) | not started |
@@ -161,9 +162,12 @@ each correction is applied to V1, V2 and V3 separately, before combining; each t
 - [ ] extra comparators with replacement: V1 only, naive model-based variance
 
 ## 5a. non-parametric bootstrap with replacement (comparator, agreed with the supervisor)
-- [ ] resample trial participants and controls as in the main study (`bootstrap_sampler.R`), re-match with replacement, refit, B = 200
-- [ ] add to `analyse_call_replacement` / the run scripts, with timing; copy to `R/base`
-- [ ] pilot to estimate the cost before the full run
+- [x] function (`nonparametric_bootstrap.R`, with `point_replacement()`): resample treated and controls as in the main study (`bootstrap_sampler`, new ids), re-match with replacement, refit (same cox model and ridge fallback, decided per bootstrap sample), se = sd of the B log rr; one bootstrap sample per b shared by every method and ratio, as in the main study; failed matching or fits and infinite estimates count as failed (`npboot_failed`)
+- [x] checks: point estimate equals the main analysis' log rr; identical to an independent loop with the same seed; dplyr and base give identical results
+- [x] in `full_analysis/run.R` (same B as the weighted bootstrap; columns `se_npboot`, `npboot_failed`, `lower_npboot`, `upper_npboot`, `secs_npboot`), `estimate_time.R` (versions: main sweep, + weighted, + non-parametric, full) and the report (SE version "non-parametric bootstrap"); copied to `R/base`
+- first timing (laptop-sized container, fake data, smallest cell 20/50 only, so indicative): the non-parametric bootstrap is dominated by the re-matching; base-R about 2.7x faster than dplyr for it
+- [ ] pilot on HELIOS to estimate the cost before the full run
+- [ ] anchored `full_analysis` folder (only `main_sweep` exists for the anchored timeline)
 
 ## 5b. weighted bootstrap with replacement (comparator, agreed with the supervisor)
 why: the naive bootstrap (resample, re-match) is invalid with replacement (Abadie & Imbens 2008); the weighted bootstrap keeps the matching fixed and only perturbs patients' weights (Otsu & Rai 2017, JASA; bias correction caveat in Walsh, Jentsch & Hossain 2021). it is the resampling counterpart of the infinitesimal jackknife; it answers the supervisor's question on bootstrap with weights.

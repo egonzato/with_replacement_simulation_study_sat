@@ -28,6 +28,7 @@ when few patients are available in the historical control pool some treated part
     - versions a, b and c of the Miglioretti & Heagerty estimator
 - shuffling of the order of trial participants: included, with a few hundred runs rather than thousands (to clarify: shuffles per dataset or simulation replicates)
 - compare with the results of the main study (without replacement)
+- no cap on control re-use (`maxuse`): dropped from the analysis (the code stays, with `maxuse = Inf` as default)
 - agreed that this is enough for a paper, a natural follow-up of the main study
 
 # novelty compared to Austin & Cafri (2020)
@@ -36,7 +37,7 @@ when few patients are available in the historical control pool some treated part
 - single-arm trial setting: small treated sample, small control pool, few matched sets (< 50), no calendar overlap
 - direct comparison with matching without replacement (bias due to dropped treated patients)
 - variance: infinitesimal jackknife + two-way clustering for an estimator without closed-form variance
-- matching variants: 1:k, all eligible controls, cap on control re-use, weights
+- matching variants: 1:k, all eligible controls, weights
 - time alignment: anchored and unanchored timelines (main sweep run for both)
 - first findings (main sweep, R = 2000): replacement roughly halves the bias when the eligibility criteria leave few comparable controls (unanchored, duration filter) and adds variance without reducing bias when matching without replacement already keeps most treated (anchored); at this sample size the Austin & Cafri estimator (version b) is about unbiased (median se/sd 0.99), not conservative as in their larger samples
 
@@ -93,7 +94,7 @@ the maths of the variance estimator (versions a, b, c and the weighted bootstrap
 | matching without replacement, ratio 1-3 (all methods) | done (main study code) |
 | matching with replacement, ratio 1-3 (greedy methods) | done |
 | matching with replacement, 1 to all available (`ratio = Inf`, caliper methods: exact, psm_p 0.1 / 0.05) | done |
-| cap on control re-use (`maxuse`) | implemented; in `full_analysis` (pilot only) |
+| cap on control re-use (`maxuse`) | implemented, not used (decision december 2026) |
 | cox model with and without `cweight` (same matched data) | done |
 | ridge cox fallback (decided once on full data, used in all refits) | done |
 | variance a: infinitesimal jackknife, `V1 + V2 - V3` | done |
@@ -105,7 +106,7 @@ the maths of the variance estimator (versions a, b, c and the weighted bootstrap
 | weighted bootstrap with replacement (matching held fixed) | done; in `full_analysis` (pilot only); targets V2 only, see `docs/variance_estimator.md` |
 | base-R version (`R/base`) | done; identical matched datasets to `R/dplyr`, matching about 4x faster |
 | main sweep, R = 2000 | done, unanchored and anchored |
-| full run (caps, bootstrap) | not started |
+| full run (bootstraps, shuffling) | not started |
 
 # to do
 
@@ -187,7 +188,7 @@ why: the naive bootstrap (resample, re-match) is invalid with replacement (Abadi
     - psm_m: same matched data as psm_p (caliper on logit ps, distance only sets the order)
 - [x] fix control selection in `duration_matching` with replacement (random draw)
 - duration matching is not run with replacement (for now): it is only the reference for confounding bias, and has no cap
-- [ ] cap on control re-use (`maxuse`), see below
+- cap on control re-use (`maxuse`): implemented and checked, not used in the analysis (decision december 2026)
 
 ### 6b. cap on control re-use (`maxuse`)
 definition: `maxuse` is a share of all treated patients (trial participants), turned once into a whole number of uses, `floor(maxuse * ntrt)`; a control can be picked while its uses are below that number. the cap cannot be defined on the matched sets actually formed, since how many treated go unmatched is only known after the loop. `maxuse = Inf` means no cap.
@@ -199,9 +200,7 @@ reported per control: `usage` = uses / matched sets actually formed (describes t
 - [x] check: one use per control (`maxuse = 1/ntrt`) identical to without replacement at ratio 1 (psm 48 of 48, exact 16 of 16)
 - [x] check: cap never exceeded, also when `maxuse * ntrt` is not whole (30 treated, 0.25: at most 7 uses), psm and exact
 - [x] pass `maxuse` through `matching_call`, `run_matching_methods`, `run_all_matching`; results columns `maxuse`, `max_uses`, `max_usage` (share of matched sets formed), `prop_reused` (share of unique controls used more than once)
-- [ ] decide whether and which cap values go into the analysis: `full_analysis` runs 0.5, 0.25, 0.1 for the pilot; decide from the pilot (about 4x the run time)
-- [ ] if added: optional speed-up, when a cap does not bind (most-used control without cap within the cap) the matched data are identical to no cap, so the analysis could be copied instead of rerun
-- [ ] paper: define `maxuse` relative to trial participants, report usage relative to matched sets
+- [x] decision: no caps in the analysis (`full_analysis` still runs 0.5, 0.25, 0.1; to be removed or set to `Inf` when the bootstraps are added)
 
 ## 7. simulation and evaluation
 - [x] run scripts for the laptop and HELIOS: `main_analysis/unanchored/full_analysis` (main sweep + caps + bootstrap) and `main_analysis/unanchored/main_sweep`, in `R/dplyr` and `R/base`; `estimate_time.R` predicts the cost of every version from a pilot
@@ -209,7 +208,9 @@ reported per control: `usage` = uses / matched sets actually formed (describes t
 - [x] main sweep, unanchored, R = 2000 (HELIOS, 1440 jobs, no errors)
 - [x] main sweep, anchored, R = 2000 (`main_analysis/anchored/main_sweep`)
 - [ ] main study without replacement at R = 2000, both timelines (over christmas; the files found so far have 100 repetitions)
-- [ ] decide on caps and bootstrap (a subset of scenarios?)
+- [x] caps: dropped
+- [ ] bootstraps (weighted and non-parametric): all scenarios or a subset? decide from the pilot
+- [ ] shuffling: with replacement and no cap the matching does not depend on the order (apart from ties), so shuffling only matters for matching without replacement; decide whether it runs here (on the same samples) or in the main study
 - [x] report (`reporting/report.qmd`): measures per variant (weighted, unweighted, without replacement from the main study), ratio (incl. 1:all), cap and SE version; tested on a small fake pilot
 - [ ] full run
 - [x] performance measures in the report: bias, rmse, se/sd ratio, coverage, type I error, treated retained, proportion of re-used controls, controls used (rows and unique)

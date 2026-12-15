@@ -210,7 +210,8 @@ reported per control: `usage` = uses / matched sets actually formed (describes t
 - [ ] main study without replacement at R = 2000, both timelines (over christmas; the files found so far have 100 repetitions)
 - [x] caps: dropped
 - [ ] bootstraps (weighted and non-parametric): all scenarios or a subset? decide from the pilot
-- [ ] shuffling: with replacement and no cap the matching does not depend on the order (apart from ties), so shuffling only matters for matching without replacement; decide whether it runs here (on the same samples) or in the main study
+- [x] shuffling runs in this study (decision december 2026): with replacement and no cap the matching does not depend on the order (apart from ties), so it is applied to matching without replacement on the same samples, to show the order dependence that replacement removes (with replacement as a check: one value per dataset)
+- [ ] shuffling design: methods and ratios, number of shuffles per dataset, number of replicates (a few hundred)
 - [x] report (`reporting/report.qmd`): measures per variant (weighted, unweighted, without replacement from the main study), ratio (incl. 1:all), cap and SE version; tested on a small fake pilot
 - [ ] full run
 - [x] performance measures in the report: bias, rmse, se/sd ratio, coverage, type I error, treated retained, proportion of re-used controls, controls used (rows and unique)

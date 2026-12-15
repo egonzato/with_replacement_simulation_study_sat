@@ -50,6 +50,14 @@ dftrial=rbind(trt[sample(1:nrow(trt),20),],
 
 # Test procedures
 
+## Shuffling
+
+```{r}
+shuffled=shuffling(dftrial,S=10,methods="exact_greedy",ratio=2,
+                   replacement=FALSE,maxuse=Inf,landmark=730,seed=NULL)
+shuffled
+```
+
 ## PSM
 
 ### glm

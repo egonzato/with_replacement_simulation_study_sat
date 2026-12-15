@@ -17,7 +17,18 @@ when few patients are available in the historical control pool some treated part
 - point estimator: cox model `trt + calendar` + standardisation over treated (`risk_ratio()`), same as the main study
     - calendar must stay in the outcome model: treated (onset >= 2021-05-31) and controls (2005-2021) do not overlap in calendar time, so matching cannot balance it
 - variance: infinitesimal jackknife (per-row contributions to the log rr) combined with the Miglioretti & Heagerty decomposition `V1 + V2 - V3` (matched set, patient, row)
-- standard bootstrap is not valid with replacement (Abadie & Imbens 2008), kept at most as a reference
+- standard bootstrap is not valid with replacement (Abadie & Imbens 2008), kept at most as a reference (superseded below: included as a comparator)
+
+## supervisor meeting (december 2026)
+- estimand: fine as is
+- main question, given Austin & Cafri (2020): is variance estimation with replacement always "off", and is that why matching with replacement is rarely used?
+- variance estimation, all compared on the same samples:
+    - non-parametric bootstrap (resample, re-match with replacement, refit), as in the main study: the default in practice, included as a comparator although theory says it can be off with replacement (Abadie & Imbens 2008)
+    - weighted bootstrap (matching held fixed)
+    - versions a, b and c of the Miglioretti & Heagerty estimator
+- shuffling of the order of trial participants: included, with a few hundred runs rather than thousands (to clarify: shuffles per dataset or simulation replicates)
+- compare with the results of the main study (without replacement)
+- agreed that this is enough for a paper, a natural follow-up of the main study
 
 # novelty compared to Austin & Cafri (2020)
 
@@ -99,8 +110,11 @@ the maths of the variance estimator (versions a, b, c and the weighted bootstrap
 # to do
 
 ## 0. carried over
-- [ ] write shuffling function (both for RR and HR) (Elia): greedy matching without replacement depends on the order of trial participants; shuffle the order and see how results change. matching with replacement and no cap is order-free (each treated picks its nearest control whatever the others did, apart from ties), which is one more argument for it; a cap brings the order dependence back
-- [ ] implement shuffling in the main study only after discussing it with the supervisor
+- [x] write shuffling function (`functions/matching/shuffling.R`, `R/dplyr` only so far): greedy matching without replacement depends on the order of trial participants; shuffle the order and see how results change. matching with replacement and no cap is order-free (each treated picks its nearest control whatever the others did, apart from ties), which is one more argument for it; a cap brings the order dependence back
+- [x] discuss shuffling with the supervisor: included, a few hundred runs
+- first check (20 treated / 50 controls, 1:1, S = 10): psm gives the same log rr for every shuffle, because `psm_matching()` sorts the treated by descending ps before matching; exact greedy gives two values 0.01 apart (order only matters when treated compete for the same control)
+- [ ] `order` argument in `psm_matching()` (`"largest"` = current default, `"data"`, `"random"`, as MatchIt's `m.order`), passed through `matching_call()`; check that the default gives identical matched datasets; copy to `R/base`
+- [ ] shuffling: also return the number of treated matched and the number of distinct matched datasets; copy to `R/base`; add to the run scripts and the report
 
 ## 1. reproducibility (also in `simulation_study_sat`)
 - [x] same samples as the main study: same grid, `n_reps`, task order and `registerDoRNG(181299)`, `trial_sampler` first draw in each task
@@ -145,7 +159,12 @@ each correction is applied to V1, V2 and V3 separately, before combining; each t
 - [ ] apply the infinitesimal jackknife also without replacement (reduces to V1) and compare with bootstrap
 - [ ] extra comparators with replacement: V1 only, naive model-based variance
 
-## 5b. weighted bootstrap with replacement (comparator, may be dropped later)
+## 5a. non-parametric bootstrap with replacement (comparator, agreed with the supervisor)
+- [ ] resample trial participants and controls as in the main study (`bootstrap_sampler.R`), re-match with replacement, refit, B = 200
+- [ ] add to `analyse_call_replacement` / the run scripts, with timing; copy to `R/base`
+- [ ] pilot to estimate the cost before the full run
+
+## 5b. weighted bootstrap with replacement (comparator, agreed with the supervisor)
 why: the naive bootstrap (resample, re-match) is invalid with replacement (Abadie & Imbens 2008); the weighted bootstrap keeps the matching fixed and only perturbs patients' weights (Otsu & Rai 2017, JASA; bias correction caveat in Walsh, Jentsch & Hossain 2021). it is the resampling counterpart of the infinitesimal jackknife; it answers the supervisor's question on bootstrap with weights.
 - [x] function (`weighted_bootstrap`): B refits; one random weight per patient (`rexp(1)`, mean 1, variance 1) on all of that patient's rows, times `cweight` when weighted; refit cox and recompute log rr with `risk_ratio()` (perturbed weights also in the averaging over treated); se = sd of the B log rr
 - [x] `tryCatch` per refit: failed fits stored as NA and counted

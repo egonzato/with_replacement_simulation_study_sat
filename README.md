@@ -169,7 +169,7 @@ each correction is applied to V1, V2 and V3 separately, before combining; each t
 - [x] in `full_analysis/run.R` (same B as the weighted bootstrap; columns `se_npboot`, `npboot_failed`, `lower_npboot`, `upper_npboot`, `secs_npboot`), `estimate_time.R` (versions: main sweep, + weighted, + non-parametric, full) and the report (SE version "non-parametric bootstrap"); copied to `R/base`
 - first timing (laptop-sized container, fake data, smallest cell 20/50 only, so indicative): the non-parametric bootstrap is dominated by the re-matching; base-R about 2.7x faster than dplyr for it
 - [ ] pilot on HELIOS to estimate the cost before the full run
-- [ ] anchored `full_analysis` folder (only `main_sweep` exists for the anchored timeline)
+- [x] anchored `full_analysis` folder (`main_analysis/anchored/full_analysis`, R/dplyr and R/base): same as the unanchored one, with the anchored populations (`without duration`, `timetotal`) and `events_ctrl_2y`; output `$REPL_OUT/full_anchored[_base]`, job name `repl_fanch[_base]`; tested on one task (base == dplyr) and with the report (`report_timeline="anchored"; report_analysis="full"`)
 
 ## 5b. weighted bootstrap with replacement (comparator, agreed with the supervisor)
 why: the naive bootstrap (resample, re-match) is invalid with replacement (Abadie & Imbens 2008); the weighted bootstrap keeps the matching fixed and only perturbs patients' weights (Otsu & Rai 2017, JASA; bias correction caveat in Walsh, Jentsch & Hossain 2021). it is the resampling counterpart of the infinitesimal jackknife; it answers the supervisor's question on bootstrap with weights.

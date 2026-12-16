@@ -2,6 +2,29 @@
 
 when few patients are available in the historical control pool some treated participants may not find a match. throwing away patients translates to throwing away important information and possibly making the wrong decision in terms of testing. can we fix this problem if performing matching with replacement?
 
+# status: frozen until 2027 (december 2026)
+
+the project is paused while the main study runs; everything below is ready to run.
+
+- **code**: ready and tested (laptop-sized tests on fake data, R/base == R/dplyr everywhere): matching with replacement synced with the main study's PSM (MatchIt defaults, `simulation_study_sat` 7869d3a); five variance methods (a, b, c, weighted bootstrap, non-parametric bootstrap), explained in [`docs/variance_estimator.md`](docs/variance_estimator.md); `full_analysis` folders for both timelines; report handles both timelines and all five SE versions
+- **pilot on HELIOS** (R/base, effect 0.5, 16 repetitions per cell, B = 50, no errors), predicted cost of the full run (4 effects x 9 cells x 2000 repetitions, B = 200, 25 cores per job, 10 jobs at once):
+
+| version | unanchored (core-hours) | anchored (core-hours) |
+|---|---|---|
+| main sweep | 1,096 | 1,450 |
+| + weighted bootstrap | 2,762 | 3,167 |
+| + non-parametric bootstrap | 6,492 | 6,928 |
+| full (both bootstraps) | 8,158 | 8,645 |
+
+  full run, both timelines: about 16,800 core-hours, about 3 days of computing at 250 cores (about a week with queueing); longest job about 0.4 h, so `--time=02:00:00`. decision: both bootstraps on all scenarios (affordable, no subset needed).
+- **the main sweeps already run (R = 2000) are superseded**: they used the old PSM (logit scale); the full run produces the main-sweep results again with the current code
+
+## on restart
+1. pull this repository and the main study on the laptop and on HELIOS; check that the main study's `psm_matching()` has not changed since 7869d3a (otherwise port the change to both R/dplyr and R/base here, as in the to-do "sync `psm_matching()`")
+2. full run on HELIOS, both timelines (commands under "running the analysis": full run), then `combine.R` for each timeline
+3. report: `report_analysis="full"; report_version="base"`, with `report_timeline="unanchored"` and `"anchored"`; with the main study's R = 2000 results in place (`include_main_study`)
+4. open items: shuffling (`order` argument in `psm_matching()`, first in the main study; design), explain the negative bias in the unanchored setting, warnings gap with and without replacement, version c (keep as diagnostic or drop), paper
+
 # done
 
 - dgm is based on previous simulation study, see `simulation_study_sat`
@@ -47,7 +70,7 @@ same as `simulation_study_sat`: development happens in `R/dplyr`; everything is 
 
 # running the analysis (laptop and HELIOS)
 
-two folders in `main_analysis/unanchored`, the same in `R/dplyr` and `R/base` (base is faster for matching; results identical):
+two folders in `main_analysis/unanchored` and in `main_analysis/anchored`, the same in `R/dplyr` and `R/base` (base is faster for matching, about 2.7x for the non-parametric bootstrap; results identical):
 - `full_analysis`: main sweep + weighted and non-parametric bootstrap on every analysis (same B for both; no caps since december 2026)
 - `main_sweep`: no caps, no bootstrap (what is left if the side study turns out too expensive)
 
@@ -56,7 +79,7 @@ each has `run.R` (laptop and Slurm), `run.slurm` (HELIOS), `combine.R` (job file
 environment variables (laptop: `~/.Renviron`; HELIOS: set in `run.slurm`):
 - `REPL_CODE`: the `R/dplyr` or `R/base` folder of this repository (not `SIM_CODE`, which points to the main study)
 - `SIM_PROJECT`: the project folder with `Data/paper` (populations, as in the main study)
-- `REPL_OUT`: where the results go (a subfolder per analysis: `full`, `full_base`, `main_sweep`, `main_sweep_base`)
+- `REPL_OUT`: where the results go (a subfolder per analysis: `full`, `main_sweep`, `full_anchored`, `main_sweep_anchored`, each with `_base` for R/base)
 
 laptop pilot, in RStudio (2 repetitions per cell, B = 20, effect 0.5, whole grid):
 ```r
@@ -68,9 +91,9 @@ source(file.path(Sys.getenv("REPL_CODE"),"main_analysis/unanchored/full_analysis
 
 report: `main_analysis/unanchored/reporting/report.qmd`, adapted from the main study's report (Morris et al. measures with MCSE). Choose the analysis (`main_sweep` or `full`), the code version (`base` or `dplyr`) and a run label in the settings chunk, or in the console before running the chunks:
 ```r
-report_analysis="full"; report_version="base"; report_run="pilot"
+report_timeline="unanchored"; report_analysis="full"; report_version="base"; report_run="pilot"
 ```
-it reads the combined files, or the job files directly (pilot), and adds the main study's results without replacement when they are found (`include_main_study`). SE-based measures (model SE, SE ratio, coverage, rejection, share without SE) are given per SE version (a, b, c, weighted bootstrap). figures and tables go to `REPL_OUT/report/<analysis>/<run>/`.
+it reads the combined files, or the job files directly (pilot), and adds the main study's results without replacement when they are found (`include_main_study`). SE-based measures (model SE, SE ratio, coverage, rejection, share without SE) are given per SE version (a, b, c, weighted bootstrap, non-parametric bootstrap). figures and tables go to `REPL_OUT/report/<analysis>/<run>/`.
 
 HELIOS: the commands (test, pilot, full) are in the header of `run.slurm`. HELIOS takes at most about 1000 jobs per array, so the full run (1440 jobs) goes in one array per effect, chained so that at most 10 jobs run at once:
 ```bash
@@ -82,6 +105,21 @@ j2=$(sbatch --parsable $OPT --dependency=afterany:$j1 --export=ALL,N_REPS=2000,C
 j3=$(sbatch --parsable $OPT --dependency=afterany:$j2 --export=ALL,N_REPS=2000,CHUNK_SIZE=50,EFFECTS=0.75 $S)
 j4=$(sbatch --parsable $OPT --dependency=afterany:$j3 --export=ALL,N_REPS=2000,CHUNK_SIZE=50,EFFECTS=0.25 $S)
 ```
+
+full run (both timelines, B = 200, R/base): 8 arrays of 360 jobs, chained so that at most 10 jobs run at once:
+```bash
+cd /home/P095206/sim_project && mkdir -p logs
+R=/home/P095206/with_replacement_simulation_study_sat/R/base/main_analysis
+OPT="--array=1-360%10 --cpus-per-task=25 --mem=25G --time=02:00:00"
+prev=""
+for T in unanchored anchored; do
+  for E in 1 0.5 0.75 0.25; do
+    j=$(sbatch --parsable $OPT ${prev:+--dependency=afterany:$prev} --export=ALL,N_REPS=2000,B_REPS=200,CHUNK_SIZE=50,EFFECTS=$E $R/$T/full_analysis/run.slurm)
+    echo "$T $E: $j"; prev=$j
+  done
+done
+```
+then combine (the command is in the header of each `run.slurm`).
 
 anchored: `main_analysis/anchored/main_sweep` is the same main sweep on the anchored populations (`without duration/time_to_event`, follow-up `timetotal`, no alignment), with the main study's anchored seeds; results in `REPL_OUT/main_sweep_anchored[_base]`; report with `report_timeline="anchored"`. a test task here (30 x 100, B = 10) took about 6 minutes for the full analysis and 1.5 minutes for the main sweep, mostly the jackknife (version c refits).
 
@@ -168,7 +206,7 @@ each correction is applied to V1, V2 and V3 separately, before combining; each t
 - [x] checks: point estimate equals the main analysis' log rr; identical to an independent loop with the same seed; dplyr and base give identical results
 - [x] in `full_analysis/run.R` (same B as the weighted bootstrap; columns `se_npboot`, `npboot_failed`, `lower_npboot`, `upper_npboot`, `secs_npboot`), `estimate_time.R` (versions: main sweep, + weighted, + non-parametric, full) and the report (SE version "non-parametric bootstrap"); copied to `R/base`
 - first timing (laptop-sized container, fake data, smallest cell 20/50 only, so indicative): the non-parametric bootstrap is dominated by the re-matching; base-R about 2.7x faster than dplyr for it
-- [ ] pilot on HELIOS to estimate the cost before the full run
+- [x] pilot on HELIOS to estimate the cost before the full run (december 2026, see "status")
 - [x] anchored `full_analysis` folder (`main_analysis/anchored/full_analysis`, R/dplyr and R/base): same as the unanchored one, with the anchored populations (`without duration`, `timetotal`) and `events_ctrl_2y`; output `$REPL_OUT/full_anchored[_base]`, job name `repl_fanch[_base]`; tested on one task (base == dplyr) and with the report (`report_timeline="anchored"; report_analysis="full"`)
 
 ## 5b. weighted bootstrap with replacement (comparator, agreed with the supervisor)
@@ -210,16 +248,17 @@ reported per control: `usage` = uses / matched sets actually formed (describes t
 
 ## 7. simulation and evaluation
 - [x] run scripts for the laptop and HELIOS: `main_analysis/unanchored/full_analysis` (main sweep + caps + bootstrap) and `main_analysis/unanchored/main_sweep`, in `R/dplyr` and `R/base`; `estimate_time.R` predicts the cost of every version from a pilot
-- [x] pilot on HELIOS (`full_analysis`, effect 0.5): main sweep ~1150 core-hours, + caps ~4250, + bootstrap ~2800, full ~10600 (unanchored only)
+- [x] pilot on HELIOS (`full_analysis`, effect 0.5): main sweep ~1150 core-hours, + caps ~4250, + bootstrap ~2800, full ~10600 (unanchored only; superseded)
+- [x] pilot on HELIOS, december 2026 (R/base, both timelines, both bootstraps, no caps): full run ~8,200 core-hours unanchored, ~8,600 anchored (table under "status")
 - [x] main sweep, unanchored, R = 2000 (HELIOS, 1440 jobs, no errors)
 - [x] main sweep, anchored, R = 2000 (`main_analysis/anchored/main_sweep`)
 - [ ] main study without replacement at R = 2000, both timelines (over christmas; the files found so far have 100 repetitions)
 - [x] caps: dropped
-- [ ] bootstraps (weighted and non-parametric): all scenarios or a subset? decide from the pilot
+- [x] bootstraps (weighted and non-parametric): all scenarios (affordable, from the pilot)
 - [x] shuffling runs in this study (decision december 2026): with replacement and no cap the matching does not depend on the order (apart from ties), so it is applied to matching without replacement on the same samples, to show the order dependence that replacement removes (with replacement as a check: one value per dataset)
 - [ ] shuffling design: methods and ratios, number of shuffles per dataset, number of replicates (a few hundred)
 - [x] report (`reporting/report.qmd`): measures per variant (weighted, unweighted, without replacement from the main study), ratio (incl. 1:all), cap and SE version; tested on a small fake pilot
-- [ ] full run
+- [ ] full run, both timelines (after the freeze; commands under "running the analysis")
 - [x] performance measures in the report: bias, rmse, se/sd ratio, coverage, type I error, treated retained, proportion of re-used controls, controls used (rows and unique)
 - [ ] optional comparators: full matching, iptw (ATT)
 

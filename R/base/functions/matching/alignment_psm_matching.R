@@ -21,10 +21,12 @@ psm_matching=function(data=NULL,formula=NULL,duration=NULL,time=NULL,distance='g
   data$ps=predict(glm(formula, data=data, family='binomial'), type="response")
   data$ps=pmax(pmin(data$ps, 1-1e-6), 1e-6)
   data$logit_ps=log(data$ps / (1 - data$ps))
+  # scale of the caliper: the propensity score, as the distance (MatchIt: caliper in SD of the distance)
+  data$cal_ps=data$ps
   # define propensity score model with the distance given
   if (distance=='glm'){
-    # logit of the propensity score, with or without caliper (Austin, 2011)
-    data$distance=data$logit_ps
+    # propensity score itself, as the MatchIt default (distance = "glm", link = "logit")
+    data$distance=data$ps
     } else if (distance=='random forest'){
     if (tune==TRUE){
       data[[treatment_var]]=as.factor(data[[treatment_var]])
@@ -72,7 +74,12 @@ psm_matching=function(data=NULL,formula=NULL,duration=NULL,time=NULL,distance='g
     untreated_distance=untreated$distance
   } else {
     cov_data = model.matrix(formula, data=data)[, -1, drop=FALSE]  # drop intercept column
-    cov_inv  = solve(cov(cov_data))
+    # pooled within-group covariance, as MatchIt (and optmatch; Rubin, 1980): centre the covariates
+    # within treated and controls, then cov * (n-1)/(n-2)
+    grp = data[[treatment_var]]
+    centred = cov_data
+    for (g in unique(grp)) { rows = which(grp==g); centred[rows, ] = sweep(cov_data[rows, , drop=FALSE], 2, colMeans(cov_data[rows, , drop=FALSE])) }
+    cov_inv  = solve(cov(centred) * (nrow(centred)-1) / (nrow(centred)-length(unique(grp))))
     # subset the full design matrix: building it on treated/untreated separately fails
     # ("contrasts can be applied only to factors with 2 or more levels") when a group has one level only
     treated_cov   = cov_data[data[[treatment_var]]==1, , drop=FALSE]
@@ -85,22 +92,22 @@ psm_matching=function(data=NULL,formula=NULL,duration=NULL,time=NULL,distance='g
     data$distance = pmax(pmin(data$distance,1-1e-6),1e-6)
   }
   # calculate caliper
-  sdcaliper = if(!is.null(caliper)) caliper * sd(data$logit_ps) else NULL
+  sdcaliper = if(!is.null(caliper)) caliper * sd(data$cal_ps) else NULL
   # start with methods
   if(method=='greedy'){
   # build filter expression dynamically: duration and caliper always included, sex conditional on exact
   if (!is.null(enexpr(duration))){
     if(!is.null(caliper)){
       filter_expr = expr((!!duration_quo) > current_duration &
-                           logit_ps <= current_logit_ps + sdcaliper &
-                           logit_ps >= current_logit_ps - sdcaliper)
+                           cal_ps <= current_cal_ps + sdcaliper &
+                           cal_ps >= current_cal_ps - sdcaliper)
     } else {
       filter_expr = expr((!!duration_quo) > current_duration)
     }
   } else{
     if(!is.null(caliper)){
-      filter_expr = expr(logit_ps <= current_logit_ps + sdcaliper &
-                           logit_ps >= current_logit_ps - sdcaliper)
+      filter_expr = expr(cal_ps <= current_cal_ps + sdcaliper &
+                           cal_ps >= current_cal_ps - sdcaliper)
     } else {
       filter_expr=TRUE
     }
@@ -113,7 +120,7 @@ psm_matching=function(data=NULL,formula=NULL,duration=NULL,time=NULL,distance='g
           # at the beginning of each search the caliper is reset to its initial value
           filtered=NULL; controls=NULL; treatedp=NULL
           # extract values for current probability measure
-          if(!is.null(enexpr(duration))){current_duration=treated_duration[i]}; current_logit_ps=treated$logit_ps[i]
+          if(!is.null(enexpr(duration))){current_duration=treated_duration[i]}; current_cal_ps=treated$cal_ps[i]
           if(distance != 'mahalanobis') current_distance = treated$distance[i]
           # while loop runs until: i) one control is found or ii) current caliper is higher than the maximum allowed
           # filter for the matching criteria
@@ -151,7 +158,7 @@ psm_matching=function(data=NULL,formula=NULL,duration=NULL,time=NULL,distance='g
         # at the beginning of each search the caliper is reset to its initial value
         filtered=NULL; controls=NULL; treatedp=NULL
         # extract values for current probability measure
-        if(!is.null(enexpr(duration))){current_duration=treated_duration[i]}; current_logit_ps=treated$logit_ps[i]
+        if(!is.null(enexpr(duration))){current_duration=treated_duration[i]}; current_cal_ps=treated$cal_ps[i]
         if(distance != 'mahalanobis') current_distance = treated$distance[i]
         # while loop runs until: i) one control is found or ii) current caliper is higher than the maximum allowed
         # filter for the matching criteria
@@ -267,7 +274,7 @@ psm_matching=function(data=NULL,formula=NULL,duration=NULL,time=NULL,distance='g
     # apply duration and caliper masks
     for(i in 1:nrow(treated)){
       if(!is.null(enexpr(duration))){duration_mask=untreated_duration<=treated_duration[i]}
-      #caliper_mask = abs(untreated$logit_ps - treated$logit_ps[i]) > sdcaliper
+      #caliper_mask = abs(untreated$cal_ps - treated$cal_ps[i]) > sdcaliper
       #distance_matrix[i, duration_mask | caliper_mask] = Inf
       if(!is.null(enexpr(duration))){
         distance_matrix[i,duration_mask]=Inf

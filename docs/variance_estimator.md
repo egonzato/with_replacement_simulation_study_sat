@@ -1,8 +1,20 @@
-# variance estimator: the maths
+# variance estimation after matching with replacement: the maths
 
-All three variance versions (a, b, c) come from the same first-order expansion of the estimate; they differ only in how the per-row contributions ("influences") are estimated. The weighted bootstrap is a separate method (section 6).
+## overview: the five methods compared
 
-Code: `R/dplyr/functions/matching/` (`inf_jack.R`, `theta_minus.R`, `variance_estimator.R`, `weighted_bootstrap.R`) and `R/dplyr/functions/wrapper/time_to_event/` (`risk_ratio.R`, `analyse_call_replacement.R`).
+**Question** (agreed with the supervisor, december 2026): given Austin & Cafri (2020), is variance estimation after matching with replacement always "off", and is that why matching with replacement is rarely used? Every method below is applied to the same simulated datasets (R = 2000 per scenario) and judged against the empirical SD of the estimates: SE/SD ratio, coverage of the 95% interval, type I error at RR = 1.
+
+| method | what is resampled or perturbed | matching | refits per repetition | what it targets (section) |
+|---|---|---|---|---|
+| a: infinitesimal jackknife | each row's weight, by a tiny amount | fixed | one per row ($n$) | $V_1+V_2-V_3$ (3, 4) |
+| b: a with small-sample correction | as a, then $K/(K-1)$ per level | fixed | as a (no extra) | $V_1+V_2-V_3$ (4) |
+| c: delete-one-group jackknife | delete one matched set, patient or row at a time | fixed | $K_1+K_2+K_3$ | $V_1+V_2-V_3$, CR3-like (5) |
+| weighted bootstrap | one Exp(1) weight per patient | fixed | $B$ | $V_2$ to first order (6) |
+| non-parametric bootstrap | resample treated and controls, re-match | redone | $B$ matchings and fits | total variance, matching included; not guaranteed valid with replacement (7) |
+
+a, b and c come from the same first-order expansion of the estimate and differ only in how the per-row contributions ("influences") are estimated. The two bootstraps are separate methods. The first four condition on the matched sets; only the non-parametric bootstrap redoes the matching (section 8).
+
+Code: `R/dplyr/functions/matching/` (`inf_jack.R`, `theta_minus.R`, `variance_estimator.R`, `weighted_bootstrap.R`) and `R/dplyr/functions/wrapper/time_to_event/` (`risk_ratio.R`, `analyse_call_replacement.R`, `nonparametric_bootstrap.R`, `bootstrap_sampler.R`).
 
 ## 1. notation
 
@@ -156,9 +168,38 @@ All copies of a control share the same $\xi_i$, so the duplication is captured. 
 
 so **this bootstrap targets $V_2$, not $V_1+V_2-V_3$.** It leaves out the within-set term $V_1 - V_3$, which is usually negative, so it tends to be conservative. This fits the single-dataset check (B = 500): a 0.39, b 0.41, bootstrap 0.52. Perturbing by matched set as well would bring the within-set term back in.
 
-## 7. the assumption shared by all versions
+## 7. non-parametric bootstrap (as implemented in `nonparametric_bootstrap()`)
 
-Every version treats the matched sets as fixed: which controls were chosen and the estimated propensity score. The extra variability from the matching step itself (Abadie & Imbens 2006, 2016) is not included. Austin & Cafri's estimator has the same limitation, and it should be stated in the paper; exact matching, which has no estimated score, works as a partial check in the simulation.
+The same procedure as the main study (without replacement there), applied after matching with replacement. Let the trial sample have $n_T$ treated and $n_C$ controls. For $b = 1,\dots,B$:
+
+1. draw $n_T$ treated and $n_C$ controls with replacement, separately (`bootstrap_sampler()`), so the design keeps its sizes; every drawn row gets a new id, so a patient drawn twice counts as two patients;
+2. redo the matching with replacement on the bootstrap sample (same method, caliper and ratio);
+3. refit the Cox model and recompute the standardised log RR, $\hat\theta^{*}_b$ (point estimate only: `point_replacement()`, same model and ridge fallback);
+
+```math
+\widehat{SE}_{\text{np}}=\mathrm{sd}\big(\hat\theta^{*}_1,\dots,\hat\theta^{*}_B\big).
+```
+
+One bootstrap sample per $b$ is shared by every method and ratio, as in the main study. Failed matchings or fits and infinite estimates are dropped and counted (`npboot_failed`).
+
+**What it adds.** It is the only method that redoes the matching, so in principle it includes the variability of the matching step and of the estimated propensity score, which a, b, c and the weighted bootstrap leave out (section 8). It is also what practitioners would use, and what the main study uses without replacement.
+
+**Why it may not work with replacement (Abadie & Imbens 2008).** For nearest-neighbour matching with replacement, the variance of the estimator depends on how often each control is used. Write $K(j)$ for the number of treated patients that control $j$ is matched to; for a simple difference in means the estimator is, to first order,
+
+```math
+\hat\theta-\theta\approx\frac1{n_T}\sum_{i\in T}\varepsilon_i\;-\;\frac1{n_T}\sum_{j\in C}\frac{K(j)}{M}\,\varepsilon_j\;+\;(\text{matching discrepancy}),
+```
+
+with $M$ controls per treated patient and $\varepsilon$ the outcome residuals, so its variance contains $\sum_j K(j)^2$. In a bootstrap sample each control appears $N_j\sim\mathrm{Bin}(n_C,1/n_C)\approx\mathrm{Poisson}(1)$ times:
+
+- about 37% of the controls ($e^{-1}$) are missing, so their treated patients move to other controls and reuse concentrates;
+- the controls that are present come in identical copies, which tie at the same distance (with ratio 2 or more, a treated patient can be matched to two copies of the same patient).
+
+So the distribution of $K^{*}(j)$ in the bootstrap differs from that of $K(j)$ in real samples, and the bootstrap variance does not converge to the true variance, even in large samples; its error can go in either direction. Without replacement every control is used at most once ($K(j)\le 1$) and the problem is much milder, which is why the bootstrap is acceptable in the main study (Austin & Small 2014). Whether the failure matters at our sample sizes is an empirical question, which the simulation answers.
+
+## 8. what is held fixed
+
+a, b, c and the weighted bootstrap treat the matched sets as fixed: which controls were chosen and the estimated propensity score. The extra variability from the matching step itself (Abadie & Imbens 2006, 2016) is not included. Austin & Cafri's estimator has the same limitation, and it should be stated in the paper; exact matching, which has no estimated score, works as a partial check in the simulation. The non-parametric bootstrap redoes the matching and so includes this variability, but with replacement it does not reproduce it correctly (section 7).
 
 ## references
 
@@ -166,5 +207,7 @@ Every version treats the matched sets as fixed: which controls were chosen and t
 - Miglioretti DL, Heagerty PJ (2007). Marginal modeling of nonnested multilevel data using standard software. *American Journal of Epidemiology* 165:453–463.
 - Cameron AC, Gelbach JB, Miller DL (2011). Robust inference with multiway clustering. *Journal of Business & Economic Statistics* 29:238–249.
 - Abadie A, Imbens GW (2006). Large sample properties of matching estimators for average treatment effects. *Econometrica* 74:235–267.
+- Abadie A, Imbens GW (2008). On the failure of the bootstrap for matching estimators. *Econometrica* 76:1537–1557.
 - Abadie A, Imbens GW (2016). Matching on the estimated propensity score. *Econometrica* 84:781–807.
+- Austin PC, Small DS (2014). The use of bootstrapping when using propensity-score matching without replacement: a simulation study. *Statistics in Medicine* 33:4306–4319.
 - Otsu T, Rai Y (2017). Bootstrap inference of matching estimators for average treatment effects. *Journal of the American Statistical Association* 112:1720–1732.
